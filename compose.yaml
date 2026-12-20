@@ -1,0 +1,16 @@
+services:
+  extraction:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    image: kwart-extraction
+    profiles: ["tools"]
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./local:/app/local
+    tmpfs:
+      - /tmp
+    cpus: 4
+    mem_limit: 2g
