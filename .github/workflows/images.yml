@@ -83,34 +83,31 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
 
+      # The images are public. .dockerignore keeps these files out; this makes sure of it.
+      - name: Check that no private file is in an image
+        shell: bash
+        run: |
+          for image in "$API" "$WEB"; do
+            id=$(docker create "$image:$VERSION")
+            files=$(docker cp "$id:/app" - | tar -t)
+            docker rm "$id" > /dev/null
+            if grep -E '(^|/)(\.env[^/]*|local|private|secrets|field_key|hash_key|db_password)(/|$)' <<< "$files"; then
+              echo "::error::Private files in $image, see above. Nothing was published."
+              exit 1
+            fi
+            echo "$image: $(wc -l <<< "$files") files, none private"
+          done
+
       # Nothing is published before this point. What is pushed is exactly what was tested.
-      - name: Publish this version
+      - name: Publish
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$API:$VERSION"
-          docker push "$WEB:$VERSION"
-
-      - name: Check that the packages are private
-        run: |
-          for image in "$API" "$WEB"; do
-            name="${image#ghcr.io/}"
-            token=$(curl -s "https://ghcr.io/token?scope=repository:$name:pull" | jq -r '.token // empty')
-            status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
-              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
-              "https://ghcr.io/v2/$name/manifests/$VERSION")
-            case "$status" in
-              401|403|404) echo "$name is private" ;;
-              200) echo "::error::$name is public. Make it private in its package settings on GitHub, then run this again."; exit 1 ;;
-              *) echo "::error::Can't tell whether $name is private (answer $status). Run this again."; exit 1 ;;
-            esac
+          for tag in "$VERSION" latest; do
+            docker push "$API:$tag"
+            docker push "$WEB:$tag"
           done
-
-      - name: Publish as latest
-        run: |
-          docker push "$API:latest"
-          docker push "$WEB:latest"
 
       - name: Sign out of the registry
         if: always()
