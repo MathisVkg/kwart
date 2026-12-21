@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { translate } from '../../web/src/lib/i18n/translate.ts';
+
+const en = JSON.parse(readFileSync(new URL('../../web/src/lib/i18n/en.json', import.meta.url), 'utf8'));
+
+test('a missing text falls back to English and is reported', () => {
+	const missing = [];
+	const french = { nav: { entries: 'Écritures' } };
+	const t = (key, params) => translate(french, en, key, params, (k) => missing.push(k));
+	assert.equal(t('nav.entries'), 'Écritures');
+	assert.equal(t('nav.overview'), 'Overview');
+	assert.equal(t('nav.nothing'), 'nav.nothing');
+	assert.equal(t('nav'), 'nav');
+	assert.deepEqual(missing, ['nav.overview', 'nav.nothing', 'nav']);
+});
+test('values are filled in, unknown ones stay visible', () => {
+	assert.equal(translate(en, en, 'signIn.wait', { time: '30 seconds' }), 'Too many attempts. Try again in 30 seconds.');
+	assert.equal(translate(en, en, 'signIn.wait'), 'Too many attempts. Try again in {time}.');
+});
+test('every seeded category has a name', () => {
+	const migration = readFileSync(new URL('../../api/migrations/versions/0001_foundation.py', import.meta.url), 'utf8');
+	const keys = [...migration.matchAll(/^    "(\w+)": \d+,/gm)].map((m) => m[1]);
+	assert.ok(keys.length >= 8);
+	assert.deepEqual(keys.toSorted(), Object.keys(en.categories).toSorted());
+});

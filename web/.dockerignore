@@ -6,3 +6,5 @@
 !vite.config.ts
 !tsconfig.json
 !server.js
+# Never in an image, even if one ends up in src/ by mistake.
+**/.env*

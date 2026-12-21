@@ -1,0 +1,85 @@
+# For Portainer: downloads the images that GitHub built. Local development uses compose.yaml.
+# Keep the two in step: same services, networks, health checks and secrets.
+# Every variable is explained in .env.example.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-locked: &locked
+  restart: unless-stopped
+  logging: *logging
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  web:
+    <<: *locked
+    image: ghcr.io/mathisvkg/kwart-web:${KWART_VERSION:-latest}
+    pull_policy: always   # "latest" changes: never settle for the copy already on the NAS
+    environment:
+      ORIGIN: ${KWART_URL:?set it to the address in the browser}
+      KWART_API_URL: http://api:8000
+      KWART_PROXY: ${KWART_PROXY:-}
+    ports:
+      # The only published port. The browser never reaches api or db.
+      - "${KWART_BIND:-0.0.0.0}:${KWART_PORT:-3000}:3000"
+    networks: [outside, app]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 1s
+
+  api:
+    <<: *locked
+    image: ghcr.io/mathisvkg/kwart-api:${KWART_VERSION:-latest}
+    pull_policy: always
+    secrets: [field_key, hash_key, db_password]
+    networks: [app, data]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_USER: kwart
+      POSTGRES_DB: kwart
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - ${KWART_DB_DIR:?set it to the database folder on the NAS}:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kwart", "-d", "kwart"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+networks:
+  outside:
+  app: { internal: true }
+  data: { internal: true }
+
+secrets:
+  field_key: { file: "${KWART_SECRETS_DIR:?set it to the folder of the keys on the NAS}/field_key" }
+  hash_key: { file: "${KWART_SECRETS_DIR}/hash_key" }
+  db_password: { file: "${KWART_SECRETS_DIR}/db_password" }

@@ -1,3 +1,9 @@
 *
 !api
 **/__pycache__
+# Never in an image, even if one ends up in api/ by mistake.
+**/.env*
+**/secrets
+**/field_key
+**/hash_key
+**/db_password

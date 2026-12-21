@@ -1,0 +1,117 @@
+# Tests Kwart, then publishes its two images to GitHub's registry, where Portainer gets them.
+name: Images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# One at a time, so "latest" is always the last push.
+concurrency:
+  group: images
+
+jobs:
+  images:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Actions are pinned to a commit: a tag can be moved to other code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Names and tags
+        run: |
+          {
+            echo "API=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kwart-api"
+            echo "WEB=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kwart-web"
+            echo "VERSION=${GITHUB_SHA::7}"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Test web
+        run: |
+          npm ci --prefix web --no-audit --no-fund
+          npm run check --prefix web
+          node --test "tests/web/*.test.mjs"
+
+      - id: buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          use: false # the API tests build on the local image, which only Docker's own builder sees
+
+      - name: Build api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          file: api/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: |
+            kwart-api
+            ${{ env.API }}:${{ env.VERSION }}
+            ${{ env.API }}:latest
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Test api
+        run: sh tests/api/run.sh
+
+      - name: Build web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: web
+          platforms: linux/amd64
+          load: true
+          tags: |
+            ${{ env.WEB }}:${{ env.VERSION }}
+            ${{ env.WEB }}:latest
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      # Nothing is published before this point. What is pushed is exactly what was tested.
+      - name: Publish this version
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$API:$VERSION"
+          docker push "$WEB:$VERSION"
+
+      - name: Check that the packages are private
+        run: |
+          for image in "$API" "$WEB"; do
+            name="${image#ghcr.io/}"
+            token=$(curl -s "https://ghcr.io/token?scope=repository:$name:pull" | jq -r '.token // empty')
+            status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+              "https://ghcr.io/v2/$name/manifests/$VERSION")
+            case "$status" in
+              401|403|404) echo "$name is private" ;;
+              200) echo "::error::$name is public. Make it private in its package settings on GitHub, then run this again."; exit 1 ;;
+              *) echo "::error::Can't tell whether $name is private (answer $status). Run this again."; exit 1 ;;
+            esac
+          done
+
+      - name: Publish as latest
+        run: |
+          docker push "$API:latest"
+          docker push "$WEB:latest"
+
+      - name: Sign out of the registry
+        if: always()
+        run: docker logout ghcr.io
