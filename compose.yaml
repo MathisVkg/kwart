@@ -15,6 +15,7 @@ services:
     <<: *locked
     build: ./web
     image: kwart-web
+    pull_policy: build   # never on a registry: Portainer must build it, not pull it
     environment:
       ORIGIN: ${KWART_URL:-http://localhost:3000}
       KWART_API_URL: http://api:8000
@@ -39,6 +40,7 @@ services:
       context: .
       dockerfile: api/Dockerfile
     image: kwart-api
+    pull_policy: build
     secrets: [field_key, hash_key, db_password]
     networks: [app, data]
     depends_on:
