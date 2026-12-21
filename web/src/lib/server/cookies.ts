@@ -1,11 +1,14 @@
 import type { Cookies } from '@sveltejs/kit';
 import { isTheme, type Theme } from '#lib/theme.ts';
 
+// Over plain HTTP (KWART_URL starts with http://), a browser refuses Secure cookies.
+const secure = !process.env.ORIGIN?.startsWith('http://');
 // `__Host-` makes the browser refuse the cookie unless it is Secure and belongs to this exact address.
-const SESSION = '__Host-kwart';
-const STEP = '__Host-kwart-step';
-const THEME = '__Host-kwart-theme';
-const options = { path: '/', secure: true, httpOnly: true, sameSite: 'strict' } as const;
+const prefix = secure ? '__Host-' : '';
+const SESSION = `${prefix}kwart`;
+const STEP = `${prefix}kwart-step`;
+const THEME = `${prefix}kwart-theme`;
+const options = { path: '/', secure, httpOnly: true, sameSite: 'strict' } as const;
 
 export const sessionToken = (cookies: Cookies) => cookies.get(SESSION);
 /** The token between two steps: password then code, or account then authenticator. */

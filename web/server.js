@@ -32,12 +32,21 @@ export function trustOnly(proxies, warn = () => {}) {
 	};
 }
 
+/** The warning for an address where anyone on the network can read what is sent, or null. */
+export function plainHttpWarning(origin) {
+	const { protocol, hostname } = new URL(origin);
+	const thisMachine = /^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname);
+	return protocol === 'http:' && !thisMachine ? 'WARNING: Plain HTTP: use invented data only' : null;
+}
+
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split(/[\\/]/).at(-1))) {
 	const { ORIGIN = '', PORT = '3000' } = process.env;
 	if (!URL.canParse(ORIGIN) || new URL(ORIGIN).origin !== ORIGIN) {
-		console.error(`Kwart can't start. KWART_URL must be an address like https://kwart.example.com, without a path or a final slash.`);
+		console.error(`Kwart can't start. KWART_URL must be an address like https://kwart.example.com or http://192.168.0.10:3000, without a path or a final slash.`);
 		process.exit(1);
 	}
+	const warning = plainHttpWarning(ORIGIN);
+	if (warning) console.warn(warning);
 	const warned = new Set();
 	const prepare = trustOnly(proxyList(process.env.KWART_PROXY), (peer) => {
 		if (warned.size > 20 || warned.has(peer)) return;
