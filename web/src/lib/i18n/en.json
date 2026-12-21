@@ -15,7 +15,8 @@
 		"add": "Add",
 		"addDocument": "Add a document",
 		"signOut": "Sign out",
-		"settings": "Settings"
+		"settings": "Settings",
+		"account": "Account: settings, theme and signing out"
 	},
 	"theme": {
 		"light": "Light theme",
@@ -84,8 +85,7 @@
 		"empty": "No entries yet",
 		"emptyHelp": "Add your first invoice or receipt. What came in, what went out and the VAT to set aside will show here.",
 		"add": "Add a document",
-		"count": "Entries saved: {count}",
-		"countHelp": "What came in, what went out and the VAT to set aside will show here in a later version."
+		"later": "Your figures will show here once the overview is built."
 	},
 	"entries": {
 		"title": "Entries",
@@ -111,10 +111,7 @@
 		"complete": "Fill it in",
 		"peppol": "Read straight from the Peppol file.",
 		"gone": "Document no longer available. You can still save the entry or discard it.",
-		"duplicate": "Already entered on {date}.",
 		"seeEntry": "See the entry",
-		"readAnyway": "Read it anyway",
-		"discard": "Discard",
 		"dismiss": "Dismiss",
 		"saved": "Entry saved, document erased.",
 		"discarded": "Document erased. Nothing was saved.",
@@ -124,7 +121,15 @@
 			"waiting": "Waiting for its turn",
 			"reading": "Finding the values",
 			"recognising": "Recognising the text"
-		}
+		},
+		"sameFile": "This exact file was already uploaded.",
+		"remove": "Remove",
+		"removeAll": "Remove all",
+		"removeAsk": "Remove and erase this document?",
+		"removeAllAsk": "Remove and erase these {count} documents?",
+		"removeYes": "Yes, erase",
+		"removeNo": "Keep",
+		"removed": "Removed and erased."
 	},
 	"vat": {
 		"title": "VAT",
@@ -202,7 +207,12 @@
 		"lines": "Lines",
 		"peppol": "Peppol document",
 		"vatLine": "VAT {rate}",
-		"vatOf": "{vat} on {net}"
+		"vatOf": "{vat} on {net}",
+		"tools": "Document view",
+		"zoomIn": "Zoom in",
+		"zoomOut": "Zoom out",
+		"fitWidth": "Fit width",
+		"fullScreen": "Full screen"
 	},
 	"review": {
 		"back": "Back",
@@ -234,8 +244,7 @@
 		"due": "Belgian VAT of {vat} is due, of which {back} is deductible.",
 		"currency": "This document is in {currency}",
 		"currencyHelp": "Kwart only keeps amounts in euros, so this one can't be saved.",
-		"duplicate": "You already have an entry for this invoice, saved on {date}.",
-		"duplicateOk": "Save it anyway",
+		"duplicate": "Looks like an invoice you already have ({known}). Save it anyway?",
 		"datePlaceholder": "dd/mm/yyyy",
 		"choose": "Choose",
 		"net": "Net",
@@ -252,7 +261,17 @@
 		"workedOut": "The date isn't printed. It was worked out from “{words}”.",
 		"changeDate": "Change the date",
 		"paid": "The document looks paid, so this is the invoice date.",
-		"deductiblePercent": "Deductible %"
+		"deductiblePercent": "Deductible %",
+		"duplicateUnknown": "Looks like an invoice you already have. Save it anyway?",
+		"duplicateFile": "This exact file was already uploaded.",
+		"duplicateNumber": "It has the same supplier and the same invoice number.",
+		"different": "Yes, it's a different one",
+		"discardThis": "Discard this one",
+		"none": "Right, there's none",
+		"addIt": "Add it",
+		"absent": "Kwart didn't find one. The entry can do without.",
+		"noCurrency": "The document doesn't say which currency it uses.",
+		"insurance": "Insurance is exempt, so there is no VAT to deduct."
 	},
 	"fields": {
 		"direction": "Money in or out",
@@ -278,7 +297,7 @@
 		"belgium": "Belgian VAT",
 		"reverse_charge_eu": "Reverse charge, EU",
 		"outside_eu": "Outside the EU",
-		"exempt": "No VAT to deduct"
+		"exempt": "Exempt, no VAT to deduct"
 	},
 	"questions": {
 		"direction_in": "Did your company send this invoice?",
@@ -298,7 +317,12 @@
 		"vat_lines_part": "{rate} of {net} = {vat}",
 		"total": "Is the total {value}?",
 		"currency": "Are the amounts in euros?",
-		"empty": "What is the right value?"
+		"empty": "What is the right value?",
+		"no_invoice_number": "No invoice number on this document?",
+		"no_vat_number": "No VAT number on this document?",
+		"no_due_date": "No due date on this document?",
+		"no_country": "No country on this document?",
+		"vat_treatment": "Is this insurance, exempt from VAT?"
 	},
 	"reasons": {
 		"calculated": "The document doesn't print this. Kwart worked it out.",
@@ -336,14 +360,13 @@
 		"heavy": "Kwart couldn't read this document. You can fill in the entry yourself.",
 		"gone": "Document no longer available: Kwart restarted before it was read. You can still fill in the entry, or discard it and add the file again.",
 		"full": "Too many documents are waiting. Save or discard a few first.",
-		"waiting": "This file is already in the list.",
 		"company": "Fill in your company first.",
 		"busy": "This document is still being read.",
 		"currency": "Kwart only keeps amounts in euros, so this one can't be saved.",
 		"unconfirmed": "Answer every question first.",
 		"sum": "The amounts don't add up.",
 		"category": "Choose a category.",
-		"duplicate": "You already have an entry for this invoice.",
+		"duplicate": "You may already have this invoice. Answer the question first.",
 		"name": "Type the name of your company.",
 		"vat": "This isn't a valid Belgian VAT number. Check the digits.",
 		"failed": "The file didn't arrive. Check your connection and try again.",

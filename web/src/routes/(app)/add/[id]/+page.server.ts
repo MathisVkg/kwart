@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { problemText, type Reference, type Review } from '#lib/documents.ts';
+import { problemText, type Known, type Review } from '#lib/documents.ts';
 import { api } from '#lib/server/api.ts';
 import { sessionToken } from '#lib/server/cookies.ts';
 import type { Actions, PageServerLoad } from './$types.ts';
@@ -25,7 +25,7 @@ export const actions: Actions = {
 		} catch {
 			error(400);
 		}
-		const answer = await api<{ id: number; problem?: string; duplicate?: Reference }>(event, 'POST', `${path(event.params.id)}/save`, {
+		const answer = await api<{ id: number; problem?: string; duplicate?: Known }>(event, 'POST', `${path(event.params.id)}/save`, {
 			token: sessionToken(event.cookies), body
 		});
 		if (answer.ok) redirect(303, `/add?saved=${answer.data.id}`);

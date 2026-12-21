@@ -41,7 +41,8 @@ const at = async (path) => { await page.waitForURL(BASE + path); };
 const fill = async (values) => { for (const [name, value] of Object.entries(values)) await page.fill(`#${name}`, value); };
 const submit = () => page.click('form.steps .button');
 const password = async (word = PASSWORD, email = EMAIL) => { await page.goto(`${BASE}/sign-in`); await fill({ email, password: word }); await submit(); };
-const signOut = async () => { await page.click('form[action="/sign-out"] button'); await at('/sign-in'); };
+const menu = () => page.click('.account');
+const signOut = async () => { await menu(); await page.click('.menu form[action="/sign-out"] button'); await at('/sign-in'); };
 const fits = async (name) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls sideways`);
 
 try {
@@ -90,18 +91,27 @@ try {
 	// Every page: sizes, themes, keyboard
 	const pages = { overview: '/', entries: '/entries', add: '/add', vat: '/vat', recurring: '/recurring', settings: '/settings' };
 	for (const now of ['dark', 'light']) {
-		if (now === 'light') { await page.goto(BASE); await page.click('form[action="/theme"] button'); await page.waitForSelector('html[data-theme=light]'); }
-		for (const [width, height, size] of [[1280, 770, 'desktop'], [390, 844, 'phone'], [760, 900, 'tablet'], [320, 640, 'small']]) {
+		if (now === 'light') { await page.goto(BASE); await menu(); await shot('menu-dark'); await page.click('.menu form[action="/theme"] button'); await page.waitForSelector('html[data-theme=light]'); await menu(); await shot('menu-light'); }
+		for (const [width, height, size] of [[1600, 900, 'wide'], [1280, 770, 'desktop'], [390, 844, 'phone'], [760, 900, 'tablet'], [320, 640, 'small']]) {
 			await page.setViewportSize({ width, height });
 			for (const [name, path] of Object.entries(pages)) {
 				await page.goto(BASE + path); await fits(`${name} ${size}`);
 				assert.equal(await page.locator('h1').count(), 1);
-				if (size === 'desktop' || size === 'phone' || name === 'overview') await shot(`${name}-${now}-${size}`);
+				if (size === 'phone') assert.deepEqual([await page.locator('.account').isVisible(), await page.locator('.settings').isVisible()], [false, true]);
+				// Room between the header and what comes first, on every page
+				const room = await page.evaluate(() => {
+					const bottom = Math.max(...[...document.querySelectorAll('header a, header button')].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => r.bottom));
+					const tops = [...document.querySelectorAll('main h1, main p, main h2')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 2).map((r) => r.top);
+					return Math.min(...tops) - bottom;
+				});
+				assert.ok(room >= 24, `${name} ${size}: only ${room} px under the header`);
+				if (size === 'wide') assert.ok(await page.evaluate(() => document.querySelector('main').clientWidth) === 1600);
+				if (size === 'wide' || size === 'desktop' || size === 'phone' || name === 'overview') await shot(`${name}-${now}-${size}`);
 			}
 		}
 		await page.setViewportSize({ width: 1280, height: 770 });
 	}
-	done('6 pages at 1280, 760, 390 and 320 px in both themes, nothing scrolls sideways');
+	done('6 pages at 1600, 1280, 760, 390 and 320 px in both themes, nothing scrolls sideways');
 	const html = await (await fetch(HERE, { headers: { cookie: `kwart=${session.value}` } })).text();
 	assert.match(html, /<html lang="en" data-theme="light">/);
 	done('the theme is in the first HTML, so it never flashes');
@@ -115,10 +125,26 @@ try {
 		assert.ok(focus[1], `no visible focus on ${focus[0]}`); seen.push(focus[0]);
 		if (i === 0) await shot('focus-skip');
 	}
-	assert.deepEqual(seen.slice(0, 10), ['Skip to content', 'kwart', 'Overview', 'Entries', 'VAT', 'Recurring', 'Settings', 'Dark theme', 'Sign out', 'Add a document']);
+	assert.deepEqual(seen.slice(0, 8), ['Skip to content', 'kwart', 'Overview', 'Entries', 'VAT', 'Recurring', 'Add a document', 'S']);
 	await page.goto(BASE); for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
 	await page.keyboard.press('Enter'); await at('/entries');
 	done('keyboard: order, visible focus, Enter opens the page');
+
+	// The account menu, with the keyboard only
+	const here = () => page.evaluate(() => document.activeElement.textContent.trim());
+	const shown = () => page.locator('.menu').isVisible();
+	await page.goto(BASE); await page.waitForLoadState('networkidle');
+	const account = page.getByRole('button', { name: 'Account: settings, theme and signing out' });
+	await account.focus(); assert.equal(await shown(), false);
+	await page.keyboard.press('Enter'); assert.equal(await shown(), true);
+	for (const item of ['Settings', 'Dark theme', 'Sign out']) { await page.keyboard.press('Tab'); assert.equal(await here(), item); }
+	await page.keyboard.press('Escape'); assert.deepEqual([await shown(), await here()], [false, 'S']);
+	await page.keyboard.press('Space'); assert.equal(await shown(), true);
+	await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab'); assert.equal(await shown(), false);
+	await menu(); await page.mouse.click(600, 600); assert.equal(await shown(), false);
+	await account.focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await at('/settings');
+	assert.equal(await shown(), false);
+	done('the account menu works with the keyboard, and closes with Escape, on leaving it and on a click beside it');
 
 	await documents({ page, base: BASE, samples, shot, fits, done });
 
@@ -141,7 +167,7 @@ try {
 	await fill({ code: totp(secret) }); await submit(); await at('/');
 	assert.equal(await theme(), 'light');
 	done('sign-in with a code, a used code is refused, the theme is remembered');
-	await page.click('form[action="/theme"] button'); await page.waitForSelector('html[data-theme=dark]');
+	await menu(); await page.click('.menu form[action="/theme"] button'); await page.waitForSelector('html[data-theme=dark]');
 	await signOut(); await shot('sign-in-dark');
 	await password(); await at('/sign-in/code'); await page.click('text=Use a recovery code'); await page.waitForSelector('#code[autocomplete=off]');
 	await fill({ code: recovery[0] }); await submit(); await at('/');

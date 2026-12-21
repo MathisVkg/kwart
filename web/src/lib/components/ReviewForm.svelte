@@ -5,15 +5,15 @@
 	import DocumentView from '#lib/components/DocumentView.svelte';
 	import Problem from '#lib/components/Problem.svelte';
 	import {
-		countries, fieldName, problemText, question, RATES, share, TREATMENTS, TYPES,
-		type Direction, type FieldName, type ReadLine, type Reference, type Review
+		countries, fieldName, OPTIONAL, problemText, question, RATES, share, TREATMENTS, TYPES,
+		type Direction, type FieldName, type Known, type Place, type Question, type ReadLine, type Review
 	} from '#lib/documents.ts';
 	import { formatAmount, formatDate, formatPercent, formatQuarter, MINUS, parseAmount, parseDate, parsePercent } from '#lib/format.ts';
 	import { categoryName, t, type Key } from '#lib/i18n/index.ts';
 
 	interface Props {
 		review: Review;
-		result: { problem?: string; duplicate?: Reference } | null;
+		result: { problem?: string; duplicate?: Known } | null;
 	}
 
 	let { review, result }: Props = $props();
@@ -26,8 +26,12 @@
 	const date = (iso: string | null) => (iso ? formatDate(iso) : '');
 	const foreign = (treatment: string) => treatment === 'reverse_charge_eu' || treatment === 'outside_eu';
 	/** VAT of another country, or no VAT at all: nothing to deduct in Belgium, whatever the category. */
-	const defaultDeductible = (category: string, treatment: string) =>
-		treatment === 'exempt' ? 0 : (read.categories.find((one) => one.key === category)?.deductible ?? 10000);
+	function defaultDeductible(category: string, treatment: string): number {
+		if (treatment === 'exempt') return 0;
+		// What was used last for this contact, as long as it's about the same category.
+		if (category === read.suggestions.category && read.suggestions.deductible !== null) return read.suggestions.deductible;
+		return read.categories.find((one) => one.key === category)?.deductible ?? 10000;
+	}
 
 	interface Line {
 		key: number;
@@ -35,6 +39,8 @@
 		rate: string;
 		vat: string;
 		deductible: string;
+		/** The deductible % was typed, so it no longer follows the category. */
+		typed: boolean;
 	}
 	let key = 0;
 	const line = (net: string, rate: number, vat: string, deductible: number): Line => ({
@@ -42,7 +48,8 @@
 		net,
 		rate: String(rate),
 		vat,
-		deductible: percent(deductible)
+		deductible: percent(deductible),
+		typed: false
 	});
 
 	let direction = $state<Direction>(value('direction') ?? 'out');
@@ -65,15 +72,21 @@
 		readLines.map(([net, rate, vat]) => line(plain(net), rate === 0 && selfDeclared ? 2100 : rate, plain(vat), startDeductible))
 	);
 
-	let confirmed = $state<string[]>([]);
+	let confirmed = $state<Question[]>([]);
+	/** The suggested treatment follows the category, until another one is chosen by hand. */
+	let treatmentChosen = $state(false);
 	let changing = $state(false);
 	let editing = $state(read.state === 'failed');
 	let tried = $state(false);
-	let duplicateOk = $state(false);
+	/** The invoice that was told to be a different one, and the one the server was last asked about. */
+	let different = $state<string | null>(null);
+	let sent = $state('');
 	let saving = $state(false);
 	let focused = $state<FieldName | null>(null);
 	let viewing = $state(false);
 	let dialog = $state<HTMLDialogElement>()!;
+	let beside = $state<ReturnType<typeof DocumentView>>();
+	let start = $state<Place | null>(null);
 
 	// --- What is typed, as values. All sums are in whole cents.
 	const amounts = $derived(
@@ -93,7 +106,7 @@
 	const dueIso = $derived(parseDate(dueDate));
 	const amount = (cents: number) => formatAmount(cents, { symbol: false });
 
-	const now = $derived<Record<FieldName, unknown>>({
+	const now = $derived<Record<Question, unknown>>({
 		direction,
 		party_name: name,
 		vat_number: vatNumber,
@@ -104,19 +117,36 @@
 		due_date: dueIso,
 		vat_lines: net !== null && vat !== null ? amounts.map((one) => [one.net, one.rate, one.vat] as ReadLine) : null,
 		total: totalCents,
-		currency: value('currency')
+		currency: value('currency'),
+		vat_treatment: treatment
 	});
+	/** The same before anything was changed. */
+	const first = untrack(() => now);
 
 	// --- Questions, one at a time
-	const left = $derived(read.questions.filter((one) => !confirmed.includes(one)));
-	const asked = $derived<FieldName | undefined>(left[0]);
-	const mark = $derived(focused ?? asked ?? null);
-	function changed(one: FieldName): boolean {
+	const insured = $derived(category === 'insurance' && category !== read.suggestions.category && !treatmentChosen);
+	const questions = $derived<Question[]>([
+		...read.questions.filter((one) => one !== 'vat_treatment' || treatment === 'exempt'),
+		...(insured && !read.questions.includes('vat_treatment') ? (['vat_treatment'] as const) : [])
+	]);
+	const left = $derived(questions.filter((one) => !confirmed.includes(one)));
+	const asked = $derived<Question | undefined>(left[0]);
+	const mark = $derived(focused ?? (asked && asked !== 'vat_treatment' ? asked : null));
+	function changed(one: Question): boolean {
 		const text = (what: unknown) => (one === 'vat_lines' ? JSON.stringify(what) : String(what ?? ''));
-		return text(value(one)) !== text(now[one]);
+		return text(first[one]) !== text(now[one]);
+	}
+	/** Nothing was read for a field that a document can do without. */
+	const absent = (one: Question) => OPTIONAL.includes(one) && one !== 'vat_treatment' && value(one) === null;
+
+	function ask(one: Question): string {
+		return absent(one) && !changing ? t(`questions.no_${one}` as Key) : question(one, now[one], direction);
 	}
 
-	function explanation(one: FieldName): string {
+	function explanation(one: Question): string {
+		if (one === 'vat_treatment') return t('review.insurance');
+		if (absent(one)) return t('review.absent');
+		if (one === 'currency' && value(one) === null) return t('review.noCurrency');
 		const { raw, status, reasons } = read.fields[one];
 		const words = raw.split('\n')[0];
 		if (status === 'calculated' && words) return t('review.workedOut', { words });
@@ -131,21 +161,61 @@
 		focused = null;
 	}
 
-	/** The words a value was read from. */
+	/** Typing a value in the form answers its question, once that field is left. */
+	function settle(one: Question) {
+		if (!left.includes(one) || !changed(one)) return;
+		if (one === asked) changing = false;
+		confirmed.push(one);
+	}
+
+	/** The words a value was read from, as long as it is still that value. */
 	function note(one: FieldName): string | undefined {
+		if (changed(one)) return undefined;
 		const { raw, status } = read.fields[one];
 		const words = raw.split('\n').join(' … ');
 		return words ? t(status === 'calculated' ? 'review.calculatedFrom' : 'review.readFrom', { words }) : undefined;
 	}
 
+	/** Those words in the document: beside the form, or over the whole window when there is no room beside it. */
+	function reveal(one: FieldName) {
+		const place = read.places[one];
+		if (!place) return;
+		focused = one;
+		if (beside?.visible()) beside.goTo(place);
+		else open(place);
+	}
+	const revealer = (one: FieldName) => (review.available && read.places[one] ? () => reveal(one) : undefined);
+
+	function open(at: Place | null = null) {
+		start = at;
+		viewing = true;
+		dialog.showModal();
+	}
+
 	// --- Changes that lead to others
+	function chooseCategory() {
+		const wanted = category === 'insurance' && category !== read.suggestions.category ? 'exempt' : read.suggestions.vat_treatment;
+		if (!treatmentChosen && wanted !== treatment) {
+			treatment = wanted;
+			confirmed = confirmed.filter((one) => one !== 'vat_treatment');
+			adjustLines();
+		}
+		resetDeductible();
+	}
+
 	function resetDeductible() {
 		const text = percent(defaultDeductible(category, treatment));
-		for (const one of lines) one.deductible = text;
+		for (const one of lines) if (!one.typed) one.deductible = text;
 	}
 
 	function chooseTreatment() {
+		if (asked === 'vat_treatment') changing = false;
+		treatmentChosen = true;
 		resetDeductible();
+		adjustLines();
+	}
+
+	function adjustLines() {
 		for (const one of lines) {
 			if (foreign(treatment) && direction === 'out' && one.rate === '0') one.rate = '2100';
 			else if (!foreign(treatment) && one.rate === '2100' && parseAmount(one.vat) === 0) one.rate = '0';
@@ -166,7 +236,18 @@
 	const back = $derived(own.reduce((sum, cents, i) => sum + share(cents, amounts[i].deductible ?? 0), 0));
 
 	// --- Saving
-	const duplicate = $derived(result?.duplicate ?? review.duplicate);
+	/** Which invoice this is. Another number or supplier makes the server look again. */
+	const identity = $derived(JSON.stringify([name.trim(), vatNumber.trim(), number.trim()]));
+	const firstIdentity = untrack(() => identity);
+	const duplicate = $derived.by(() => {
+		if (result?.duplicate && sent === identity) return result.duplicate;
+		return review.duplicate && (review.duplicate.reason === 'file' || identity === firstIdentity) ? review.duplicate : null;
+	});
+	const duplicateOpen = $derived(!!duplicate && different !== identity);
+	const openCount = $derived(left.length + (duplicateOpen ? 1 : 0));
+	const known = $derived(
+		[duplicate?.date && formatDate(duplicate.date), typeof duplicate?.total === 'number' && formatAmount(duplicate.total)].filter(Boolean).join(', ')
+	);
 	/** The fields that still need a value, and where to type it. */
 	const needed = $derived(
 		[
@@ -179,17 +260,15 @@
 		].filter((one) => one.missing)
 	);
 	const wrong = (field: string) => tried && needed.some((one) => one.field === field);
-	const unanswered = $derived(left.filter((one) => !changed(one)));
+	const unanswered = $derived(left.filter((one) => one === 'vat_treatment' || !changed(one)));
 	const stop = $derived(
 		needed.length
 			? t('review.needed', { fields: needed.map((one) => fieldName(one.field)).join(', ') })
 			: !addsUp
 				? problemText('sum')
-				: unanswered.length
+				: unanswered.length || duplicateOpen
 					? problemText('unconfirmed')
-					: duplicate && !duplicateOk
-						? problemText('duplicate')
-						: null
+					: null
 	);
 
 	const entry = $derived(
@@ -208,7 +287,7 @@
 			lines: amounts,
 			total: totalCents,
 			confirmed,
-			duplicate_ok: duplicateOk
+			duplicate_ok: different === identity
 		})
 	);
 
@@ -260,6 +339,7 @@
 							numeric
 							wrong={tried && amounts[i].deductible === null}
 							onfocus={() => (focused = null)}
+							oninput={() => (one.typed = true)}
 						/>
 					{/if}
 					{#if lines.length > 1}
@@ -270,6 +350,13 @@
 				</div>
 			</fieldset>
 		{/each}
+		{#if !where && note('vat_lines')}
+			{const words = $derived(note('vat_lines'))}
+			{const go = $derived(revealer('vat_lines'))}
+			<p class="source">
+				{#if go}<button type="button" class="link" onclick={go}>{words}</button>{:else}{words}{/if}
+			</p>
+		{/if}
 		<div>
 			<button type="button" class="link more" onclick={() => lines.push(line('', 2100, '', defaultDeductible(category, treatment)))}>
 				{t('review.addLine')}
@@ -290,11 +377,24 @@
 	</fieldset>
 {/snippet}
 
+{#snippet treatmentChoice(where: string)}
+	<Control
+		id="{where}vat_treatment"
+		label={fieldName('vat_treatment')}
+		bind:value={treatment}
+		options={texts(TREATMENTS, 'treatments')}
+		onfocus={() => (focused = null)}
+		onchange={chooseTreatment}
+	/>
+{/snippet}
+
 {#snippet field(one: FieldName, where: string)}
 	{const common = $derived({
 		id: where + one,
 		label: fieldName(one),
 		note: where ? undefined : note(one),
+		onnote: revealer(one),
+		onchange: where ? undefined : () => settle(one),
 		wrong: wrong(one),
 		missing: read.fields[one].status === 'missing',
 		onfocus: () => (focused = one)
@@ -364,22 +464,41 @@
 			</div>
 		{/if}
 
-		{#if asked && !review.wrong_currency}
+		{#if duplicate && duplicateOpen && !review.wrong_currency}
 			<section class="ask" aria-live="polite">
-				<p>{left.length === 1 ? t('review.one') : t('review.many', { count: left.length })}</p>
-				<h2>{question(asked, now[asked], direction)}</h2>
-				<p>{explanation(asked)}</p>
-				{#if changing}<div class="change">{@render field(asked, 'ask-')}</div>{/if}
+				<p>{openCount === 1 ? t('review.one') : t('review.many', { count: openCount })}</p>
+				<h2>{known ? t('review.duplicate', { known }) : t('review.duplicateUnknown')}</h2>
+				<p>
+					{t(duplicate.reason === 'file' ? 'review.duplicateFile' : 'review.duplicateNumber')}
+					{#if duplicate.kind === 'entry'}<a href="/entries/{duplicate.id}" target="_blank">{t('add.seeEntry')}</a>{/if}
+				</p>
 				<div class="choices">
-					<button type="button" class="button yes" onclick={confirm}>{t(changing ? 'review.use' : 'review.yes')}</button>
+					<button type="button" class="button yes" onclick={() => (different = identity)}>{t('review.different')}</button>
+					<form method="POST" action="?/discard" use:enhance><button class="button other">{t('review.discardThis')}</button></form>
+				</div>
+			</section>
+		{:else if asked && !review.wrong_currency}
+			<section class="ask" aria-live="polite">
+				<p>{openCount === 1 ? t('review.one') : t('review.many', { count: openCount })}</p>
+				<h2>{ask(asked)}</h2>
+				<p>{explanation(asked)}</p>
+				{#if changing}
+					<div class="change">
+						{#if asked === 'vat_treatment'}{@render treatmentChoice('ask-')}{:else}{@render field(asked, 'ask-')}{/if}
+					</div>
+				{/if}
+				<div class="choices">
+					<button type="button" class="button yes" onclick={confirm}>
+						{t(changing ? 'review.use' : absent(asked) ? 'review.none' : 'review.yes')}
+					</button>
 					{#if !changing && asked !== 'currency'}
 						<button type="button" class="button other" onclick={() => (changing = true)}>
-							{t(asked === 'due_date' || asked === 'invoice_date' ? 'review.changeDate' : 'review.change')}
+							{t(absent(asked) ? 'review.addIt' : asked === 'due_date' || asked === 'invoice_date' ? 'review.changeDate' : 'review.change')}
 						</button>
 					{/if}
 				</div>
 			</section>
-		{:else if read.questions.length && !review.wrong_currency}
+		{:else if (questions.length || duplicate) && !review.wrong_currency}
 			<p class="notice" role="status">{t('review.done')}</p>
 		{/if}
 
@@ -389,14 +508,7 @@
 			<div><dt>{t('review.vat')}</dt><dd>{t(`treatments.${treatment}` as Key)}</dd></div>
 		</dl>
 		<div class="links">
-			<button
-				type="button"
-				class="link"
-				onclick={() => {
-					viewing = true;
-					dialog.showModal();
-				}}>{t('review.view')}</button
-			>
+			<button type="button" class="link" onclick={() => open()}>{t('review.view')}</button>
 			<button type="button" class="link" aria-expanded={editing} onclick={() => (editing = !editing)}>
 				{t(editing ? 'review.hide' : 'review.edit')}
 			</button>
@@ -415,16 +527,9 @@
 					options={read.categories.map((one) => ({ value: one.key, label: categoryName(one.key) }))}
 					wrong={wrong('category')}
 					onfocus={() => (focused = null)}
-					onchange={resetDeductible}
+					onchange={chooseCategory}
 				/>
-				<Control
-					id="vat_treatment"
-					label={fieldName('vat_treatment')}
-					bind:value={treatment}
-					options={texts(TREATMENTS, 'treatments')}
-					onfocus={() => (focused = null)}
-					onchange={chooseTreatment}
-				/>
+				{@render treatmentChoice('')}
 				{@render field('country', '')}
 				{@render field('total', '')}
 			</div>
@@ -439,15 +544,6 @@
 			</p>
 		{/if}
 
-		{#if duplicate}
-			<div class="notice">
-				<p>
-					{t('review.duplicate', { date: formatDate(duplicate.date) })}
-					<a href="/entries/{duplicate.id}">{t('add.seeEntry')}</a>
-				</p>
-				<label class="anyway"><input type="checkbox" bind:checked={duplicateOk} />{t('review.duplicateOk')}</label>
-			</div>
-		{/if}
 		<Problem text={tried && stop ? stop : result?.problem} />
 
 		<div class="save">
@@ -463,6 +559,7 @@
 							return;
 						}
 						saving = true;
+						sent = identity;
 						return async ({ update }) => {
 							await update({ reset: false });
 							saving = false;
@@ -477,12 +574,11 @@
 		</div>
 	</div>
 
-	<aside><DocumentView {review} {mark} /></aside>
+	<aside><DocumentView bind:this={beside} {review} {mark} onfull={() => open()} /></aside>
 </div>
 
 <dialog bind:this={dialog} onclose={() => (viewing = false)} aria-label={t('review.view')}>
-	<p><button type="button" class="link" onclick={() => dialog.close()}>{t('review.close')}</button></p>
-	{#if viewing}<DocumentView {review} {mark} />{/if}
+	{#if viewing}<DocumentView {review} {mark} {start} onclose={() => dialog.close()} />{/if}
 </dialog>
 
 <style>
@@ -598,8 +694,7 @@
 
 	.links .link,
 	.back a,
-	.more,
-	dialog .link {
+	.more {
 		color: var(--in-text);
 		font-weight: 700;
 		text-decoration: underline;
@@ -710,17 +805,18 @@
 		stroke-linecap: round;
 	}
 
-	.anyway {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		min-height: 44px;
+	.source {
+		color: var(--text-muted);
+		font-size: 0.82rem;
+		overflow-wrap: anywhere;
 	}
 
-	.anyway input {
-		width: 20px;
-		height: 20px;
-		accent-color: var(--action);
+	.source .link {
+		padding: 0.15rem 0;
+		text-align: left;
+		text-decoration: underline;
+		text-decoration-thickness: 1px;
+		text-underline-offset: 2px;
 	}
 
 	.save .button {
@@ -732,10 +828,17 @@
 		max-width: 100%;
 		height: 100%;
 		max-height: 100%;
-		padding: 16px 20px;
+		padding: 12px 16px;
 		border: 0;
 		background: var(--bg);
 		color: var(--text);
+	}
+
+	/* On a large screen, half for the document. */
+	@media (min-width: 1200px) {
+		.review {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
 
 	@media (max-width: 959px) {

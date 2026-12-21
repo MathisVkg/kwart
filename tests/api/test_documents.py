@@ -114,7 +114,7 @@ class Uploads(DocumentTest):
         self.refused(samples.sample_1(), "a.pdf", "company", 409)
         api.app.dependency_overrides.clear()
         for method, path in (("POST", "/drafts"), ("GET", "/drafts"), ("GET", "/drafts/1"), ("GET", "/drafts/1/pages/1"), ("POST", "/drafts/1/save"),
-                             ("DELETE", "/drafts/1"), ("GET", "/company"), ("PUT", "/company"), ("GET", "/entries/1"), ("GET", "/quality")):
+                             ("DELETE", "/drafts/1"), ("POST", "/drafts/discard"), ("GET", "/company"), ("PUT", "/company"), ("GET", "/entries/1"), ("GET", "/quality")):
             self.assertEqual(self.client.request(method, path).status_code, 401, path)
         self.assertEqual(self.folder(), [])
 
@@ -122,12 +122,6 @@ class Uploads(DocumentTest):
         self.upload(samples.sample_1(), "%2E%2E%2Fsecret%2Fatelier-fictif%E2%82%AC.pdf")
         self.assertRegex(self.folder()[0], "^[0-9a-f]{32}$")
         self.assertEqual(self.client.get("/drafts").json()[0]["name"], "atelier-fictif€.pdf")
-
-    def test_same_file_still_waiting(self):
-        self.upload(samples.sample_1())
-        answer = self.upload(samples.sample_1())
-        self.assertEqual((answer.status_code, answer.json()), (409, {"problem": "waiting"}))
-        self.assertEqual(len(self.folder()), 1)
 
     def test_company_settings(self):
         for vat, status in (("BE 0999.111.011", 422), ("FR12345678901", 422), ("", 422), ("0999.111.0" + samples.OWN_VAT[-2:], 204)):
@@ -149,6 +143,14 @@ class Reading(DocumentTest):
         self.assertEqual((image.headers["content-type"], image.content[:3]), ("image/jpeg", b"\xff\xd8\xff"))
         self.assertEqual(self.client.get(f"/drafts/{review['id']}/pages/2").status_code, 404)
 
+    def test_where_the_total_and_short_amounts_stand(self):
+        places = self.read(samples.sample_3())["places"]   # 2.480,00 is also an item and the net amount
+        self.assertTrue(440 < places["total"][2] < 460, places["total"])
+        places = self.read(samples.month(net="1.496,10", vat="314,18", total="1.810,28"))["places"]
+        self.assertTrue(360 < places["vat_lines"][2] < 385, places["vat_lines"])
+        rows = samples.pdf([(50, 100, 10, "Ref 496,10"), (50, 200, 10, "6,10")])
+        self.assertTrue(220 < job._places(rows, {"total": "6,10", "vat_lines": "6,10"})["vat_lines"][2] < 240)
+
     def test_instructions_in_a_document_change_nothing(self):
         review = self.read(samples.sample_8())
         self.assertEqual((review["fields"]["total"]["value"], review["fields"]["vat_lines"]["value"]), (217800, [[180000, 2100, 37800]]))
@@ -166,6 +168,13 @@ class Reading(DocumentTest):
         review = self.read(samples.sample_1())
         self.assertEqual((review["fields"]["direction"]["value"], review["fields"]["direction"]["status"]), ("in", "flagged"))
         self.assertIn("direction", review["questions"])
+
+    def test_a_stamp_is_never_a_name(self):
+        for stamp in ("ORIGINAL", "Copie", "copy", "DUPLICATA", "Duplicate", "KOPIE", "Origineel", "* COPIE *", "ORIGINAL / COPY", "C O P Y"):
+            review = self.read(samples.month(stamp=stamp, name="Atelier Fictif"))
+            self.assertEqual(review["fields"]["party_name"]["value"], "Atelier Fictif", stamp)
+            self.client.delete(f"/drafts/{review['id']}")
+        self.assertEqual(self.read(samples.month(name="Copie Express"))["fields"]["party_name"]["value"], "Copie Express")
 
     def test_photo_and_no_text(self):
         review = self.read(samples.sample_7(), "receipt.jpg")
@@ -267,25 +276,89 @@ class Saving(DocumentTest):
         self.assertEqual(self.save(review, total=1513.11).status_code, 422)
         self.assertEqual(self.save(review, category="nothing").json(), {"problem": "category"})
 
-    def test_same_file_twice(self):
+    def test_same_file_as_an_entry(self):
         self.save(self.read(samples.sample_1()))
-        number = self.upload(samples.sample_1(), "again.pdf").json()["id"]
-        draft = self.client.get("/drafts").json()[0]
-        self.assertEqual((draft["state"], draft["duplicate"]["id"]), ("duplicate", self.stored()[0].id))
-        self.assertFalse(jobs.run_next(self.now))
-        self.assertEqual(self.client.get(f"/drafts/{number}").status_code, 409)
-        self.client.post(f"/drafts/{number}/read")
-        self.assertTrue(jobs.run_next(self.now))
-        review = self.client.get(f"/drafts/{number}").json()
-        self.assertEqual(self.save(review).json()["problem"], "duplicate")
+        entry = self.stored()[0]
+        review = self.read(samples.sample_1(), "again.pdf")
+        row = self.client.get("/drafts").json()[0]
+        known = {"kind": "entry", "id": entry.id, "date": "2026-11-05", "total": 151311}
+        self.assertEqual((row["state"], row["same_file"], row["questions"]), ("ready", known | {"reason": "file"}, 1))
+        self.assertEqual(review["duplicate"], known | {"reason": "number"})
+        self.assertEqual(self.save(review).json(), {"problem": "duplicate", "duplicate": review["duplicate"]})
         self.assertEqual(self.save(review, duplicate_ok=True).status_code, 201)
 
+    def test_same_file_still_waiting(self):
+        first, second = self.read(samples.bare_receipt(), "one.pdf"), self.read(samples.bare_receipt(), "two.pdf")
+        rows = {row["id"]: row["same_file"] for row in self.client.get("/drafts").json()}
+        self.assertEqual(rows, {first["id"]: None, second["id"]: {
+            "kind": "draft", "id": first["id"], "reason": "file", "date": "2026-12-14", "total": 1210}})
+        self.assertEqual((first["duplicate"], second["duplicate"]["reason"]), (None, "file"))
+        self.assertEqual(self.save(second).status_code, 409)
+        self.assertEqual(self.save(second, duplicate_ok=True).status_code, 201)
+
+    def test_close_documents_are_not_duplicates(self):
+        spaced = samples.month("2026 0212"), samples.month("2026 0236", "15/12/2026", "14/01/2027", "435,00", "91,35", "526,35")
+        for one, other in (samples.close_pair(), spaced):
+            with self.subTest():
+                empty()
+                self.client.put("/company", json={"name": samples.OWN_NAME, "vat_number": samples.OWN_VAT})
+                first, second = self.read(one), self.read(other)
+                self.assertNotEqual(first["fields"]["invoice_number"]["value"], second["fields"]["invoice_number"]["value"])
+                for _ in range(2):   # while both wait, and once the first is an entry
+                    self.assertTrue(all(row["same_file"] is None and row["questions"] == 0 for row in self.client.get("/drafts").json()))
+                    self.assertIsNone(self.client.get(f"/drafts/{second['id']}").json()["duplicate"])
+                    self.save(first)
+                self.assertEqual(self.save(second).status_code, 201)
+
     def test_same_supplier_and_number(self):
-        self.save(self.read(samples.sample_1()))
+        first = self.read(samples.sample_1())
         review = self.read(samples.sample_1() + b"\n% another copy")
-        self.assertIsNotNone(review["duplicate"])
+        self.assertEqual(review["duplicate"], {"kind": "draft", "id": first["id"], "reason": "number", "date": "2026-11-05", "total": 151311})
+        self.assertIsNone(self.client.get("/drafts").json()[0]["same_file"])
+        self.assertEqual(self.save(first, duplicate_ok=True).status_code, 201)
         self.assertEqual(self.save(review).status_code, 409)
         self.assertEqual(self.save(review, invoice_number="2026-0148").status_code, 201)
+        other = self.read(samples.month("2026-0147", name="Verzonnen Atelier SRL").replace(samples.dotted(samples.S1).encode(), samples.dotted(samples.S8).encode()))
+        self.assertIsNone(other["duplicate"])   # the same number from someone else
+
+    def test_optional_fields(self):
+        review = self.read(samples.bare_receipt())
+        absent = ["vat_number", "country", "invoice_number", "due_date"]
+        self.assertEqual([q for q in review["questions"] if q in absent], absent)
+        for left in absent:
+            self.assertEqual(self.save(review, confirmed=[q for q in review["questions"] if q != left]).json(), {"problem": "unconfirmed"})
+        self.assertEqual(self.save(review, category="").json(), {"problem": "category"})
+        entry = self.entry(review)
+        del entry["category"]
+        self.assertEqual(self.client.post(f"/drafts/{review['id']}/save", json=entry).status_code, 422)
+        for empty_field in ({"name": " "}, {"invoice_date": None}, {"total": None}, {"lines": []}, {"vat_treatment": ""}, {"direction": ""}):
+            self.assertEqual(self.save(review, **empty_field).status_code, 422, empty_field)
+        self.assertEqual(self.save(review).status_code, 201)
+        entry, _, stats = self.stored()
+        self.assertEqual((entry.invoice_number, entry.due_date), (None, None))
+        self.assertEqual({stats[name] for name in absent}, {("missing", False)})
+        self.assertEqual(self.client.get("/quality").json()[0]["changed"], 0)   # confirmed as absent counts as right
+        again = self.read(samples.bare_receipt() + b"\n%")
+        self.assertEqual(self.save(again, invoice_number="7", confirmed=[q for q in again["questions"] if q != "invoice_number"]).status_code, 201)
+        self.assertEqual(self.stored()[2]["invoice_number"], ("missing", True))
+
+    def test_insurance_is_exempt(self):
+        review = self.read(samples.premium())
+        self.assertEqual((review["suggestions"]["vat_treatment"], review["fields"]["vat_lines"]["value"]), ("exempt", [[43700, 0, 0]]))
+        self.assertIn("vat_treatment", review["questions"])
+        asked = [q for q in review["questions"] if q != "vat_treatment"]
+        self.assertEqual(self.save(review, confirmed=asked).json(), {"problem": "unconfirmed"})
+        self.assertEqual(self.save(review, category="insurance").status_code, 201)
+        self.assertNotIn("vat_treatment", self.read(samples.premium() + b"\n%")["questions"])   # remembered
+        self.assertEqual(self.read(samples.month())["suggestions"]["vat_treatment"], "belgium")
+        with_vat = self.read(samples.sample_1().replace(b"Conception graphique", b"Prime de mission    "))
+        self.assertEqual((with_vat["suggestions"]["vat_treatment"], with_vat["fields"]["total"]["status"]), ("belgium", "ok"))
+
+    def test_currency_that_is_not_printed(self):
+        review = self.read(samples.sample_2().replace(b"\x80 1.144,05", b"1.144,05  "))
+        self.assertEqual((review["fields"]["currency"]["value"], "currency" in review["questions"]), (None, True))
+        self.assertEqual(self.save(review, confirmed=["due_date"]).json(), {"problem": "unconfirmed"})
+        self.assertEqual(self.save(review).status_code, 201)
 
     def test_contact_is_remembered(self):
         review = self.read(samples.sample_1())
@@ -318,6 +391,63 @@ class Saving(DocumentTest):
 
 
 class Erasing(DocumentTest):
+    def test_sharp_pages(self):
+        for data, name, wide in ((samples.sample_1(), "a.pdf", 2700), (samples.sample_7(), "a.jpg", 1400)):
+            review = self.read(data, name)
+            url = f"/drafts/{review['id']}/pages/1"
+            normal, sharp = self.client.get(url).content, self.client.get(url + "?large=true").content
+            from PIL import Image
+            import io
+            self.assertGreater(Image.open(io.BytesIO(sharp)).width, wide)
+            self.assertEqual(self.client.get(url).content, normal)
+            self.assertEqual(len(self.folder()), 3)
+            self.assertEqual(self.client.get(f"/drafts/{review['id']}/pages/2?large=true").status_code, 404)
+            if name == "a.pdf":
+                self.assertEqual(self.save(review).status_code, 201)
+            else:
+                self.assertEqual(self.client.delete(f"/drafts/{review['id']}").status_code, 204)
+            self.assertEqual(self.folder(), [])
+
+    def test_a_sharp_page_that_fails_gives_the_normal_one(self):
+        review = self.read(samples.sample_1())
+        url = f"/drafts/{review['id']}/pages/1"
+        with mock.patch.object(jobs, "DRAW_SECONDS", 0.01):
+            self.assertEqual(self.client.get(url + "?large=true").content, self.client.get(url).content)
+
+    def test_discard_while_a_sharp_page_is_drawn(self):
+        review = self.read(samples.sample_1())
+        real, url = jobs._child, f"/drafts/{review['id']}"
+
+        def late(*args):
+            answer = real(*args)
+            self.assertEqual(self.client.delete(url).status_code, 204)
+            (files.FOLDER / f"{args[1]}.1x").write_bytes(b"too late")
+            return answer
+
+        with mock.patch.object(jobs, "_child", late):
+            self.assertEqual(self.client.get(url + "/pages/1?large=true").status_code, 404)
+        self.assertEqual(self.folder(), [])
+
+    def test_remove_several(self):
+        kept = self.read(samples.sample_1())
+        ready = self.read(samples.sample_2())
+        waiting = self.upload(samples.sample_3()).json()["id"]
+        reading = self.upload(samples.sample_7(), "receipt.jpg").json()["id"]
+        with open_db() as db:   # so the photo is the one being read
+            db.execute(update(Draft).where(Draft.id == waiting).values(state="ready"))
+            db.commit()
+        worker = threading.Thread(target=jobs.run_next, args=(self.now,))
+        worker.start()
+        while not jobs._running:
+            time.sleep(0.01)
+        time.sleep(0.3)
+        answer = self.client.post("/drafts/discard", json={"ids": [ready["id"], waiting, reading, 999999]})
+        self.assertEqual(answer.status_code, 204)
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual([d["id"] for d in self.client.get("/drafts").json()], [kept["id"]])
+        self.assertEqual(len(self.folder()), 2)
+
     def test_discard(self):
         review = self.read(samples.sample_1())
         self.assertEqual(len(self.folder()), 2)

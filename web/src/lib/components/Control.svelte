@@ -9,6 +9,8 @@
 		options?: { value: string; label: string }[];
 		/** Where the value comes from. */
 		note?: string;
+		/** Shows those words in the document. */
+		onnote?: () => void;
 		/** Not found in the document. */
 		missing?: boolean;
 		wrong?: boolean;
@@ -17,10 +19,12 @@
 		maxlength?: number;
 		onfocus?: () => void;
 		onchange?: () => void;
+		oninput?: () => void;
 	}
 
 	let {
-		id, label, value = $bindable(), options, note, missing = false, wrong = false, numeric = false, placeholder, maxlength = 200, onfocus, onchange
+		id, label, value = $bindable(), options, note, onnote, missing = false, wrong = false, numeric = false, placeholder, maxlength = 200,
+		onfocus, onchange, oninput
 	}: Props = $props();
 
 	const notFound = $derived(missing && !value.trim());
@@ -29,6 +33,7 @@
 		id,
 		onfocus,
 		onchange,
+		oninput,
 		'aria-describedby': shown ? `${id}-note` : undefined,
 		'aria-invalid': wrong ? ('true' as const) : undefined
 	});
@@ -44,7 +49,11 @@
 	{:else}
 		<input bind:value {...attributes} {placeholder} {maxlength} inputmode={numeric ? 'decimal' : undefined} autocomplete="off" />
 	{/if}
-	{#if shown}<p id="{id}-note">{shown}</p>{/if}
+	{#if shown}
+		<p id="{id}-note">
+			{#if onnote && !notFound}<button type="button" class="link" onclick={onnote}>{shown}</button>{:else}{shown}{/if}
+		</p>
+	{/if}
 </div>
 
 <style>
@@ -64,6 +73,18 @@
 		padding-top: 0.3rem;
 		font-size: 0.82rem;
 		overflow-wrap: anywhere;
+	}
+
+	.link {
+		padding: 0.15rem 0;
+		text-align: left;
+		text-decoration: underline;
+		text-decoration-thickness: 1px;
+		text-underline-offset: 2px;
+	}
+
+	.link:hover {
+		color: var(--text);
 	}
 
 	input,

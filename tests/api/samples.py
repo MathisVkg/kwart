@@ -265,3 +265,42 @@ def blank_photo() -> bytes:
     out = io.BytesIO()
     Image.new("RGB", (900, 1200), "white").save(out, "PNG")
     return out.getvalue()
+
+
+def month(number="2026-0212", issued="30/11/2026", due="30/12/2026", net="410,00", vat="86,10", total="496,10", stamp="", name="Atelier Fictif SRL"):
+    """A supplier that sends almost the same invoice every month. Only the number, the dates and the amounts differ."""
+    return pdf([
+        *([(50, 36, 16, stamp)] if stamp else []),
+        (50, 60, 16, name), (50, 78, 10, "Avenue Imaginaire 5, 4000 Liège"), (50, 92, 10, f"TVA {dotted(S1)}"),
+        (50, 106, 10, "Tél. 04 222 33 44"), *customer(130),
+        (50, 210, 14, "FACTURE"), (50, 230, 10, f"Facture n° : {number}"), (50, 244, 10, f"Date de facture : {issued}"),
+        (50, 258, 10, f"Date d'échéance : {due}"), (50, 272, 10, "N° client : C-4410"),
+        (50, 318, 10, "Entretien mensuel du site"), (480, 318, 10, net),
+        (370, 380, 10, "Total HTVA"), (480, 380, 10, f"{net} €"), (370, 396, 10, "TVA 21 %"), (480, 396, 10, f"{vat} €"),
+        (370, 412, 11, "Total TVAC"), (480, 412, 11, f"{total} €"),
+        (50, 760, 9, f"IBAN BE68 5390 0754 7034 - Communication : {number}"),
+    ])
+
+
+def close_pair():
+    """Same supplier, close text, different date and amount. Never a duplicate."""
+    return month(), month("2026-0236", "15/12/2026", "14/01/2027", "435,00", "91,35", "526,35")
+
+
+def premium():   # an insurance premium: a tax of 9,25% that isn't VAT, and no VAT number that would be asked for
+    return pdf([
+        (50, 60, 16, "Assurances Chimère SA"), (50, 78, 10, "Boulevard du Mirage 9, 1000 Bruxelles"), (50, 92, 10, f"TVA {dotted(S5)}"), *customer(130),
+        (50, 210, 14, "QUITTANCE DE PRIME"), (50, 230, 10, "Facture n° : P-778120"), (50, 244, 10, "Date de facture : 01/12/2026"),
+        (50, 258, 10, "Date d'échéance : 31/12/2026"),
+        (50, 310, 10, "Prime nette, responsabilité civile"), (450, 310, 10, "400,00 €"),
+        (50, 326, 10, "Taxe sur les contrats d'assurance 9,25 %"), (450, 326, 10, "37,00 €"),
+        (330, 360, 11, "Total à payer"), (450, 360, 11, "437,00 €"),
+    ])
+
+
+def bare_receipt():   # no number, no VAT number, no country, no due date
+    return pdf([
+        (60, 50, 13, "Librairie du Néant"), (60, 90, 10, "TICKET"), (60, 104, 9, "Date: 14/12/2026"),
+        (60, 140, 9, "Carnet"), (240, 140, 9, "12,10"), (60, 170, 10, "TOTAL"), (240, 170, 10, "12,10 €"),
+        (60, 190, 9, "TVA 21 %  sur 10,00 €"), (240, 190, 9, "2,10 €"),
+    ], 340, 480)

@@ -5,7 +5,13 @@
 	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 	import { t } from '#lib/i18n/index.ts';
 
-	let { children } = $props();
+	let { data, children } = $props();
+	let menu = $state<HTMLElement>()!;
+
+	/** Leaving the menu with the keyboard closes it, as a click beside it does. */
+	function left({ relatedTarget }: FocusEvent) {
+		if (relatedTarget && !menu.contains(relatedTarget as Node)) menu.hidePopover();
+	}
 
 	const current = (path: string) => {
 		const here = path === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(path);
@@ -39,10 +45,16 @@
 		{/each}
 	</nav>
 	<div class="actions">
+		<!-- On a phone, the theme and signing out are on the settings page. -->
 		<a class="settings" href="/settings" aria-current={current('/settings')}>{t('nav.settings')}</a>
-		<div class="wide"><ThemeSwitch /></div>
-		<form class="wide" method="POST" action="/sign-out"><button class="link">{t('nav.signOut')}</button></form>
 		<a class="button add" href="/add" aria-current={current('/add')}>{t('nav.addDocument')}</a>
+		<button type="button" class="account" popovertarget="account" aria-label={t('nav.account')}>{data.initial}</button>
+		<!-- A popover: the browser closes it with Escape or a click beside it, and gives the focus back. -->
+		<div id="account" class="menu" popover bind:this={menu} onfocusout={left}>
+			<a href="/settings" aria-current={current('/settings')} onclick={() => menu.hidePopover()}>{t('nav.settings')}</a>
+			<ThemeSwitch />
+			<form method="POST" action="/sign-out"><button class="link">{t('nav.signOut')}</button></form>
+		</div>
 	</div>
 </header>
 
@@ -58,7 +70,7 @@
 	header,
 	main {
 		width: 100%;
-		max-width: 1280px;
+		max-width: 1680px; /* 1600 for the content */
 		margin: 0 auto;
 		padding-inline: 40px;
 	}
@@ -71,7 +83,7 @@
 	}
 
 	main {
-		padding-block: 14px 60px;
+		padding-block: 38px 60px;
 	}
 
 	main:focus {
@@ -117,7 +129,58 @@
 		white-space: nowrap;
 	}
 
+	.account {
+		display: grid;
+		place-items: center;
+		width: 46px;
+		height: 46px;
+		padding: 0;
+		border: 1px solid var(--line-strong);
+		border-radius: 50%;
+		background: var(--track);
+		font-weight: 700;
+		cursor: pointer;
+	}
+
+	.account:focus-visible {
+		border-radius: 50%;
+	}
+
+	.menu {
+		position: absolute;
+		inset: 76px max(40px, calc(50% - 800px)) auto auto;
+		min-width: 190px;
+		margin: 0;
+		padding: 8px;
+		border: 1px solid var(--line-strong);
+		border-radius: 14px;
+		background: var(--panel);
+		color: var(--text);
+	}
+
+	.menu > a,
+	.menu :global(button) {
+		display: block;
+		width: 100%;
+		min-height: 44px;
+		padding: 0.65rem 0.9rem;
+		border-radius: 8px;
+		color: var(--text);
+		text-align: left;
+		text-decoration: none;
+	}
+
+	.menu :is(a, :global(button)):hover,
+	.menu a[aria-current] {
+		background: var(--track);
+	}
+
+	.menu :is(a, :global(button)):focus-visible {
+		outline-offset: -3px;
+	}
+
 	.settings {
+		display: none;
 		padding-block: 0.65rem;
 		color: var(--text-muted);
 		text-decoration: none;
@@ -165,9 +228,8 @@
 			gap: 14px;
 		}
 
-		/* These are on the settings page too. */
-		.wide {
-			display: none;
+		.menu {
+			right: 20px;
 		}
 
 		.add {
@@ -182,16 +244,21 @@
 		}
 
 		.tabs,
-		.add {
+		.add,
+		.account {
 			display: none;
 		}
 
+		.settings {
+			display: block;
+		}
+
 		main {
-			padding-block: 14px 120px;
+			padding-block: 26px 120px;
 		}
 
 		main.review {
-			padding-block: 10px 30px;
+			padding-block: 14px 30px;
 		}
 
 		.skip {

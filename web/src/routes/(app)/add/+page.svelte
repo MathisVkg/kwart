@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { tick } from 'svelte';
+	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import CompanyForm from '#lib/components/CompanyForm.svelte';
 	import Problem from '#lib/components/Problem.svelte';
 	import { MAX_BYTES, problemText, type Waiting } from '#lib/documents.ts';
-	import { formatAmount, formatDate } from '#lib/format.ts';
+	import { formatAmount } from '#lib/format.ts';
 	import { t } from '#lib/i18n/index.ts';
 
 	let { data, form } = $props();
@@ -15,6 +17,21 @@
 	let queue: Promise<void> = Promise.resolve();
 	let files = $state<HTMLInputElement>()!;
 	let camera = $state<HTMLInputElement>()!;
+	/** What the user is asked about: may this be removed? */
+	let removing = $state<number | 'all' | null>(null);
+
+	async function askToRemove(what: number | 'all') {
+		removing = what;
+		await tick();
+		document.getElementById('remove-yes')?.focus();
+	}
+
+	async function keep() {
+		const id = `remove-${removing}`;
+		removing = null;
+		await tick();
+		document.getElementById(id)?.focus();
+	}
 
 	const working = (draft: Waiting) => ['waiting', 'reading', 'recognising'].includes(draft.state);
 	const busy = $derived(data.drafts.some(working));
@@ -86,13 +103,33 @@
 
 <svelte:head><title>{t('app.title', { page: t('add.title') })}</title></svelte:head>
 <!-- A file dropped beside the drop zone would replace the page. -->
-<svelte:window ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && removing !== null && keep()} ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
 
 {#snippet progress(state: 'sending' | 'waiting' | 'reading' | 'recognising')}
 	<div class="progress">
 		<progress aria-label={t(`add.states.${state}`)}></progress>
 		<span class="muted">{t(`add.states.${state}`)}</span>
 	</div>
+{/snippet}
+
+{#snippet confirmRemoval(ids: number[], text: string)}
+	<form
+		class="removal"
+		method="POST"
+		action="?/remove"
+		aria-label={text}
+		use:enhance={() => async ({ update }) => {
+			removing = null;
+			await update();
+		}}
+	>
+		<p>{text}</p>
+		{#each ids as id (id)}<input type="hidden" name="id" value={id} />{/each}
+		<div class="choices">
+			<button id="remove-yes" class="button ask">{t('add.removeYes')}</button>
+			<button type="button" class="button quiet" onclick={keep}>{t('add.removeNo')}</button>
+		</div>
+	</form>
 {/snippet}
 
 {#if !data.company}
@@ -148,7 +185,15 @@
 			<input bind:this={camera} id="camera" type="file" hidden onchange={picked} accept="image/*" capture="environment" />
 		</div>
 		<div class="page waiting">
-			<h2>{t('add.waiting')}</h2>
+			<div class="heading">
+				<h2>{t('add.waiting')}</h2>
+				{#if data.drafts.length > 1 && removing !== 'all'}
+					<button type="button" id="remove-all" class="link remove" onclick={() => askToRemove('all')}>{t('add.removeAll')}</button>
+				{/if}
+			</div>
+			{#if data.drafts.length > 1 && removing === 'all'}
+				{@render confirmRemoval(data.drafts.map((draft) => draft.id), t('add.removeAllAsk', { count: data.drafts.length }))}
+			{/if}
 			<Problem text={form && !form.field ? form.problem : null} />
 			{#if !data.drafts.length && !sending.length}<p class="muted">{t('add.empty')}</p>{/if}
 			<ul aria-live="polite">
@@ -169,23 +214,16 @@
 					<li>
 						<div class="about">
 							<h3>{draft.name}</h3>
-							{#if draft.duplicate}
-								<p class="muted">
-									{t('add.duplicate', { date: formatDate(draft.duplicate.date) })}
-									<a href="/entries/{draft.duplicate.id}">{t('add.seeEntry')}</a>
+							{#if !working(draft)}<p class="muted">{about(draft)}</p>{/if}
+							{#if draft.same_file}
+								<p>
+									{t('add.sameFile')}
+									{#if draft.same_file.kind === 'entry'}<a href="/entries/{draft.same_file.id}">{t('add.seeEntry')}</a>{/if}
 								</p>
-							{:else if draft.state === 'ready' || draft.state === 'failed'}
-								<p class="muted">{about(draft)}</p>
 							{/if}
 						</div>
 						{#if draft.state === 'waiting' || draft.state === 'reading' || draft.state === 'recognising'}
 							{@render progress(draft.state)}
-						{:else if draft.state === 'duplicate'}
-							<form method="POST" class="choices">
-								<input type="hidden" name="id" value={draft.id} />
-								<button class="button quiet" formaction="?/read">{t('add.readAnyway')}</button>
-								<button class="button quiet" formaction="?/discard">{t('add.discard')}</button>
-							</form>
 						{:else}
 							<a class={['button', draft.questions || draft.state === 'failed' ? 'ask' : 'quiet']} href="/add/{draft.id}">
 								{draft.state === 'failed'
@@ -195,6 +233,14 @@
 										: t('add.ready')}
 								<span class="visually-hidden">{draft.name}</span>
 							</a>
+						{/if}
+						{#if removing === draft.id}
+							{@render confirmRemoval([draft.id], t('add.removeAsk'))}
+						{:else}
+							<button type="button" id="remove-{draft.id}" class="link remove" onclick={() => askToRemove(draft.id)}>
+								{t('add.remove')}
+								<span class="visually-hidden">{draft.name}</span>
+							</button>
 						{/if}
 					</li>
 				{/each}
@@ -270,7 +316,41 @@
 	}
 
 	.waiting {
-		padding-top: 1rem;
+		padding-top: 0.2rem;
+	}
+
+	.heading {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		min-height: 44px;
+	}
+
+	.remove {
+		min-height: 44px;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+
+	.remove:hover {
+		color: var(--text);
+	}
+
+	.removal {
+		display: flex;
+		flex: 1 1 100%;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.7rem 1.25rem;
+		padding: 0.9rem 1.1rem;
+		border-radius: 12px;
+		background: var(--panel);
+	}
+
+	.removal p {
+		font-weight: 700;
 	}
 
 	ul {

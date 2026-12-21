@@ -6,19 +6,26 @@ export const FIELDS = [
 	'direction', 'party_name', 'vat_number', 'country', 'doc_type', 'invoice_number', 'invoice_date', 'due_date', 'vat_lines', 'total', 'currency'
 ] as const;
 export type FieldName = (typeof FIELDS)[number];
+/** What the user can be asked: a value that was read, or the VAT treatment that follows from it. */
+export type Question = FieldName | 'vat_treatment';
+/** An entry can do without these, once the user says so. */
+export const OPTIONAL: readonly Question[] = ['invoice_number', 'vat_number', 'due_date', 'country'];
+/** Page, then left, top, width and height in thousandths of that page. */
+export type Place = [number, number, number, number, number];
 export const TYPES = ['invoice', 'credit_note', 'receipt'] as const;
 export const TREATMENTS = ['belgium', 'reverse_charge_eu', 'outside_eu', 'exempt'] as const;
 export const RATES = [0, 600, 1200, 2100];
 export const MAX_BYTES = 20 * 1024 * 1024;
 export type Direction = 'in' | 'out';
-export type Reference = { id: number; date: string };
+/** An entry or a waiting document that is the same file, or has the same supplier and number. */
+export type Known = { kind: 'entry' | 'draft'; id: number; reason: 'file' | 'number'; date: string | null; total: number | null };
 /** Net in cents, rate in basis points, VAT in cents. */
 export type ReadLine = [number, number, number];
 
 export interface Waiting {
 	id: number;
 	name: string;
-	state: 'duplicate' | 'waiting' | 'reading' | 'recognising' | 'ready' | 'failed';
+	state: 'waiting' | 'reading' | 'recognising' | 'ready' | 'failed';
 	problem: string | null;
 	source: 'xml' | 'pdf' | 'photo';
 	supplier: string | null;
@@ -26,7 +33,7 @@ export interface Waiting {
 	credit: boolean;
 	currency: string | null;
 	questions: number;
-	duplicate: Reference | null;
+	same_file: Known | null;
 	available: boolean;
 }
 
@@ -39,12 +46,12 @@ export interface Review {
 	available: boolean;
 	pages: number;
 	summary: { supplier: string; customer: string; items: { name: string; net: number | null }[] } | null;
-	places: Partial<Record<FieldName, [number, number, number, number, number]>>;
+	places: Partial<Record<FieldName, Place>>;
 	fields: Record<FieldName, { value: any; raw: string; status: 'ok' | 'flagged' | 'missing' | 'calculated'; reasons: string[] }>;
-	questions: FieldName[];
+	questions: Question[];
 	wrong_currency: string | null;
 	suggestions: { category: string | null; vat_treatment: string; deductible: number | null };
-	duplicate: Reference | null;
+	duplicate: Known | null;
 	categories: { key: string; deductible: number }[];
 }
 
@@ -91,8 +98,8 @@ export function share(cents: number, bp: number): number {
 }
 
 /** The question for a value, in the words of the user. */
-export function question(name: FieldName, value: any, direction: Direction): string {
-	if (name === 'currency') return t('questions.currency');
+export function question(name: Question, value: any, direction: Direction): string {
+	if (name === 'currency' || name === 'vat_treatment') return t(`questions.${name}`);
 	if (value === null || value === '' || (Array.isArray(value) && !value.length)) return t('questions.empty');
 	switch (name) {
 		case 'direction':

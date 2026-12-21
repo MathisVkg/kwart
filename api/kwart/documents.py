@@ -17,11 +17,12 @@ from .models import AuditLog, Category, Company, Contact, Draft, Entry, EntryLin
 LASTS = timedelta(hours=24)
 MAX_WAITING = 50
 LIMIT = 10**11   # one billion euros, in cents
-BUSY = ("duplicate", "waiting", "reading", "recognising")
+BUSY = ("waiting", "reading", "recognising")
 # In the order of the questions. Reverse charge isn't here: it only leads to a VAT treatment.
 FIELDS = ("direction", "party_name", "vat_number", "country", "doc_type", "invoice_number", "invoice_date", "due_date",
           "vat_lines", "total", "currency")
 ASKED = ("flagged", "calculated")
+OPTIONAL = ("invoice_number", "vat_number", "due_date", "country")   # an entry can do without, once the user says so
 
 
 class Problem(Exception):
@@ -76,11 +77,8 @@ def receive(db: Db, ref: str, name: str, now: datetime) -> int:
         if "problem" in answer:
             raise Problem(answer["problem"])
         digest = file_hash(files.path(ref).read_bytes())
-        if db.scalar(select(Draft.id).where(Draft.file_hash == digest, Draft.expires_at > now).limit(1)):
-            raise Problem("waiting", 409)
-        known = _entry_with_file(db, digest)
         draft = Draft(extracted={}, flags={}, file_ref=ref, file_name=shown_name(name), file_hash=digest, source=answer["kind"],
-                      state="duplicate" if known else "waiting", created_at=now, expires_at=now + LASTS)
+                      state="waiting", created_at=now, expires_at=now + LASTS)
         db.add(draft)
         db.commit()
     except BaseException:
@@ -98,8 +96,47 @@ def _entry_with_file(db: Db, digest: bytes) -> Entry | None:
     return db.scalar(_live(select(Entry).where(Entry.file_hash == digest)))
 
 
-def _reference(entry: Entry | None) -> dict | None:
-    return entry and {"id": entry.id, "date": jobs.today(entry.created_at)}
+def _live_drafts(db: Db, now: datetime) -> list[Draft]:
+    return list(db.scalars(select(Draft).where(Draft.expires_at > now).order_by(Draft.id.desc())))
+
+
+def _known_entry(db: Db, entry: Entry, reason: str) -> dict:
+    total = db.scalar(select(func.sum(EntryLine.net_cents + EntryLine.vat_cents)).where(EntryLine.entry_id == entry.id))
+    return {"kind": "entry", "id": entry.id, "reason": reason, "date": entry.invoice_date.isoformat(), "total": int(total)}
+
+
+def _known_draft(draft: Draft, reason: str) -> dict:
+    total = _value(draft, "total")
+    if total and _value(draft, "doc_type") == "credit_note":
+        total = -abs(total)
+    return {"kind": "draft", "id": draft.id, "reason": reason, "date": _value(draft, "invoice_date"), "total": total}
+
+
+def _same_party(draft: Draft, vat: str | None, name: str | None) -> bool:
+    """By VAT number when both have one, otherwise by name."""
+    other = _value(draft, "vat_number")
+    if vat and other:
+        return normalise_vat(vat) == normalise_vat(other)
+    return bool(name and _value(draft, "party_name")) and _name_hash(name) == _name_hash(_value(draft, "party_name"))
+
+
+def _same_file(db: Db, draft: Draft, drafts: list[Draft]) -> dict | None:
+    """Byte for byte the same as an entry's document, or as one that was uploaded before it."""
+    if entry := _entry_with_file(db, draft.file_hash):
+        return _known_entry(db, entry, "file")
+    first = [d for d in drafts if d.file_hash == draft.file_hash and d.id < draft.id]
+    return _known_draft(first[-1], "file") if first else None
+
+
+def _duplicate(db: Db, draft: Draft, drafts: list[Draft], vat: str | None, name: str | None, number: str | None) -> dict | None:
+    """The same file, or the same supplier and invoice number. Nothing else is ever a duplicate, however close it looks."""
+    if entry := _same_invoice(db, find_contact(db, vat, name), number):
+        return _known_entry(db, entry, "number")
+    for other in drafts if number else ():
+        theirs = _value(other, "invoice_number")
+        if other.id != draft.id and theirs and invoice_number_hash(theirs) == invoice_number_hash(number) and _same_party(other, vat, name):
+            return _known_draft(other, "number")
+    return _same_file(db, draft, drafts)
 
 
 def open_draft(db: Db, number: int, now: datetime, lock: bool = False) -> Draft:
@@ -107,14 +144,6 @@ def open_draft(db: Db, number: int, now: datetime, lock: bool = False) -> Draft:
     if draft is None or draft.expires_at <= now:
         raise Problem("gone", 404)
     return draft
-
-
-def read_anyway(db: Db, number: int, now: datetime) -> None:
-    draft = open_draft(db, number, now, lock=True)
-    if draft.state == "duplicate":
-        draft.state = "waiting"
-        db.commit()
-        jobs.wake()
 
 
 def discard(db: Db, number: int, ip: str | None, now: datetime) -> None:
@@ -125,6 +154,15 @@ def discard(db: Db, number: int, ip: str | None, now: datetime) -> None:
     db.commit()
     jobs.stop(ref)
     files.erase(ref)
+
+
+def discard_all(db: Db, numbers: list[int], ip: str | None, now: datetime) -> None:
+    """Only the ones the user saw, not one that arrived in the meantime."""
+    for number in numbers:
+        try:
+            discard(db, number, ip, now)
+        except Problem:   # already saved, discarded or expired
+            db.rollback()
 
 
 # --- Showing ----------------------------------------------------------------
@@ -142,18 +180,35 @@ def wrong_currency(draft: Draft) -> bool:
     return _value(draft, "currency") not in (None, "EUR") and "several_currencies" not in draft.flags["currency"]["reasons"]
 
 
-def questions(draft: Draft) -> list[str]:
-    asked = [name for name in FIELDS if _status(draft, name) in ASKED and _value(draft, name) is not None]
-    return [name for name in asked if not (name == "currency" and wrong_currency(draft))]
+def _to_ask(draft: Draft, name: str) -> bool:
+    if _value(draft, name) is None:   # an entry is in euros, so that is asked too when nothing says it
+        return name in OPTIONAL or name == "currency"
+    return _status(draft, name) in ASKED and not (name == "currency" and wrong_currency(draft))
+
+
+def questions(draft: Draft, contact: Contact | None) -> list[str]:
+    asked = [name for name in FIELDS if _to_ask(draft, name)]
+    # What was chosen before for this contact isn't asked again.
+    exempt = draft.extracted.get("insurance") and not (contact and contact.default_vat_treatment)
+    return [*asked, "vat_treatment"] if exempt else asked
+
+
+def _contact(db: Db, draft: Draft) -> Contact | None:
+    return find_contact(db, _value(draft, "vat_number"), _value(draft, "party_name"))
+
+
+def _read_duplicate(db: Db, draft: Draft, drafts: list[Draft]) -> dict | None:
+    return _duplicate(db, draft, drafts, _value(draft, "vat_number"), _value(draft, "party_name"), _value(draft, "invoice_number"))
 
 
 def waiting_list(db: Db, now: datetime) -> list[dict]:
-    drafts = db.scalars(select(Draft).where(Draft.expires_at > now).order_by(Draft.id.desc()))
+    drafts = _live_drafts(db, now)
     return [{
         "id": d.id, "name": d.file_name, "state": d.state, "problem": d.problem, "source": d.source,
         "supplier": _value(d, "party_name"), "total": _value(d, "total"), "credit": _value(d, "doc_type") == "credit_note",
-        "currency": _value(d, "currency"), "questions": len(questions(d)),
-        "duplicate": _reference(_entry_with_file(db, d.file_hash)) if d.state == "duplicate" else None,
+        "currency": _value(d, "currency"), 
+        "questions": 0 if wrong_currency(d) else len(questions(d, _contact(db, d))) + (_read_duplicate(db, d, drafts) is not None),
+        "same_file": _same_file(db, d, drafts),
         "available": files.exists(d.file_ref),
     } for d in drafts]
 
@@ -173,6 +228,8 @@ def find_contact(db: Db, vat: str | None, name: str | None) -> Contact | None:
 
 
 def suggest_treatment(draft: Draft) -> str:
+    if draft.extracted.get("insurance"):
+        return "exempt"
     country, lines = _value(draft, "country"), _value(draft, "vat_lines") or []
     charged = any(vat for _, _, vat in lines)
     belgian = country in (None, "BE") or (_value(draft, "vat_number") or "").startswith("BE")
@@ -194,8 +251,7 @@ def review(db: Db, number: int, now: datetime) -> dict:
     draft = open_draft(db, number, now)
     if draft.state in BUSY:
         raise Problem("busy", 409)
-    contact = find_contact(db, _value(draft, "vat_number"), _value(draft, "party_name"))
-    same = _entry_with_file(db, draft.file_hash) or _same_invoice(db, contact, _value(draft, "invoice_number"))
+    contact = _contact(db, draft)
     category = contact and db.scalar(select(Category.key).where(Category.id == contact.default_category_id))
     treatment = (contact and contact.default_vat_treatment) or suggest_treatment(draft)
     fields, here = draft.extracted.get("fields", {}), files.exists(draft.file_ref)
@@ -205,17 +261,28 @@ def review(db: Db, number: int, now: datetime) -> dict:
         "summary": draft.extracted.get("summary"), "places": draft.extracted.get("places", {}),
         "fields": {name: {"value": _value(draft, name), "raw": fields.get(name, {}).get("raw", ""), "status": _status(draft, name),
                           "reasons": draft.flags.get(name, {}).get("reasons", [])} for name in FIELDS},
-        "questions": questions(draft), "wrong_currency": _value(draft, "currency") if wrong_currency(draft) else None,
+        "questions": questions(draft, contact), "wrong_currency": _value(draft, "currency") if wrong_currency(draft) else None,
         "suggestions": {"category": category, "vat_treatment": treatment, "deductible": contact and contact.default_deductible_bp},
-        "duplicate": _reference(same),
+        "duplicate": _read_duplicate(db, draft, _live_drafts(db, now)),
         "categories": [{"key": c.key, "deductible": c.default_deductible_bp} for c in db.scalars(select(Category).order_by(Category.id))],
     }
 
 
-def page_image(db: Db, number: int, page: int, now: datetime) -> bytes:
+def page_image(db: Db, number: int, page: int, now: datetime, large: bool = False) -> bytes:
     draft = open_draft(db, number, now)
+    if not 1 <= page <= draft.pages:
+        return b""
+    ref, large = draft.file_ref, large and draft.state not in BUSY
+    if large:
+        source = draft.source
+        db.rollback()   # no open transaction while it is drawn
+        large = jobs.draw_large(ref, page, source)
+        db.expire_all()
+        if db.get(Draft, number) is None:   # saved or discarded in the meantime
+            files.erase(ref)
+            return b""
     try:
-        return files.path(draft.file_ref, page).read_bytes() if 1 <= page <= draft.pages else b""
+        return files.path(ref, page, large).read_bytes()
     except FileNotFoundError:
         return b""
 
@@ -284,7 +351,9 @@ def save(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) -> i
     if new.currency != "EUR" or wrong_currency(draft):
         raise Problem("currency")
     changed = _changed(draft, new)
-    if [name for name in questions(draft) if name not in new.confirmed and (name == "currency" or not changed[name])]:
+    asked = questions(draft, _contact(db, draft))
+    changed_too = {**changed, "currency": False, "vat_treatment": new.vat_treatment != "exempt"}
+    if [name for name in asked if name not in new.confirmed and not changed_too[name]]:
         raise Problem("unconfirmed")
     if abs(sum(x.net + x.vat for x in new.lines) - new.total) > TOLERANCE:
         raise Problem("sum")
@@ -293,9 +362,9 @@ def save(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) -> i
         raise Problem("category")
 
     contact = find_contact(db, new.vat_number, new.name)
-    same = _entry_with_file(db, draft.file_hash) or _same_invoice(db, contact, new.invoice_number)
+    same = _duplicate(db, draft, _live_drafts(db, now), new.vat_number, new.name, new.invoice_number)
     if same and not new.duplicate_ok:
-        raise Problem("duplicate", 409, duplicate=_reference(same))
+        raise Problem("duplicate", 409, duplicate=same)
     if contact is None:
         db.add(contact := Contact(name=new.name, name_hash=_name_hash(new.name)))
     if new.vat_number and not contact.vat_number:

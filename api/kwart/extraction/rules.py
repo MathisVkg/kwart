@@ -26,6 +26,7 @@ _NUMBER_LABEL = _number_label(r"(?:invoice|facture|factuur|rechnungs?|credit ?no
 _NUMBER_DOCUMENT = _number_label(r"(?:document|beleg|stuk)")   # only when no label names the invoice
 _NUMBER_LOOSE = re.compile(rf"\b{_INVOICE}\s*[:#]?\s+(?=\S*\d)")
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9/_.-]*")
+_NUMBER_REST = re.compile(r"(?:\s?[/-]\s?|\s)\d{2,}(?:\s\d{2,})*(?![\w%]|[.,/:-]\d|\s?[€$£%])")
 
 _DATE_STRONG = re.compile(
     r"\b(?:invoice|billing|facture|factuur|rechnungs?|credit ?note|creditnota|gutschrifts?)[ -]?dat(?:e|um)\b"
@@ -72,6 +73,13 @@ _LEGAL = re.compile(
     r"(?<!\w)(?:srl|sprl|bv|bvba|nv|s\.?a\.?|sas|sarl|eurl|gmbh|ag|ug|kg|ltd|limited|llc|inc\.?|corp\.?|plc|b\.v\.|n\.v\."
     r"|s\.r\.l\.|asbl|vzw|sc|cv|comm\.?v|snc|vof|oy|ab|aps|a/s|s\.l\.|sp\. z o\.o\.|pty|pte|s\.p\.a\.)(?!\w)"
 )
+# Stamped or printed across a document. Never the name of anyone.
+_STAMPS = {"original", "copie", "copy", "duplicata", "duplicate", "kopie", "origineel"}
+
+_INSURANCE_TAX = re.compile(r"\btaxes? (?:annuelle )?sur les (?:contrats|operations) d.assurance|\bverzekeringstaks|\binsurance (?:premium )?tax")
+_PREMIUM = re.compile(rf"\bprimes?\b|\bpremies?\b|verzekering|\binsurance premium|{_INSURANCE_TAX.pattern}")
+_NO_VAT = re.compile(r"\b(?:exoner|exempt|vrijgesteld|vrij van|steuerfrei|befreit|non soumis)")
+
 _COUNTRIES = {
     "BE": "belgium belgique belgie belgien", "FR": "france frankrijk frankreich",
     "NL": "netherlands nederland pays-bas niederlande", "DE": "germany deutschland allemagne duitsland",
@@ -105,6 +113,32 @@ def plain_name(name: str) -> str:
 def is_own_name(name: str, ctx: Context) -> bool:
     own = plain_name(ctx.own.name)
     return bool(own) and own in plain_name(name)
+
+
+def is_stamp(text: str) -> bool:
+    """COPIE, "* Original *", "COPY / DUPLICATE", "O R I G I N A L"."""
+    words = re.findall(r"[a-z]+", fold(text))
+    return bool(words) and (all(w in _STAMPS for w in words) or "".join(words) in _STAMPS)
+
+
+def mentions_premium(text: str) -> bool:
+    return _PREMIUM.search(fold(text)) is not None
+
+
+def is_premium(doc: Document) -> bool:
+    """An insurance premium without VAT. The tax on it isn't VAT, whatever its rate."""
+    if not mentions_premium(doc.text):
+        return False
+    for line in doc.lines:
+        folded = fold(line.text)
+        if _INSURANCE_TAX.search(folded) or _NO_VAT.search(folded):
+            continue
+        if any(rate in (600, 1200, 2100) for rate in find_rates(line.text)):
+            return False
+        if _VAT_WORD.search(folded) and not _TOTAL_STRONG.search(folded) and not find_vat(line.text) \
+                and any(f.value for f in find_money(line.text)):
+            return False
+    return _REVERSE.search(fold(doc.text)) is None
 
 
 def named_countries(text: str) -> list[str]:
@@ -234,7 +268,7 @@ def _top_names(doc: Document, skip: set, ctx: Context) -> list[str]:
     for i, line in enumerate(doc.lines[:8]):
         for j, cell in enumerate(line.cells):
             folded = fold(cell.text)
-            if (i, j) in skip or is_own_name(cell.text, ctx) or sum(c.isalpha() for c in folded) < 3 or len(cell.text) > 60:
+            if (i, j) in skip or is_stamp(cell.text) or is_own_name(cell.text, ctx) or sum(c.isalpha() for c in folded) < 3 or len(cell.text) > 60:
                 continue
             if _BILL.search(folded) or _CREDIT.search(folded) or _RECEIPT.search(folded) or re.search(r"[\d:@/]", cell.text):
                 return names   # the title or the details: a name on top stands before them
@@ -307,7 +341,12 @@ def _number_token(text: str) -> list[Found]:
         if any(m.start() < t.end and t.start < m.end() for t in taken):
             continue
         if any(c.isdigit() for c in word):
-            return [Found(word, word, m.start(), m.start() + len(word))]
+            end = m.start() + len(word)
+            # A year or a very short number is only a part of one that is printed with spaces: "2026 0212", "26 / 0212".
+            if re.fullmatch(r"20\d\d|\d{1,2}", word) and (rest := _NUMBER_REST.match(text, end)) \
+                    and not any(end < t.end and t.start < rest.end() for t in taken):
+                word, end = text[m.start():rest.end()], rest.end()
+            return [Found(word, word, m.start(), end)]
         if len(word) > 4:
             return []   # running text, not a number
     return []
@@ -320,6 +359,8 @@ def _put_number(doc: Document, out: Extraction) -> None:
         out["invoice_number"] = Field(value, found.raw)
         if len(values) > 1:
             out["invoice_number"].flag("several possible numbers")
+        elif re.fullmatch(r"20\d\d", value):
+            out["invoice_number"].flag("not certain")   # looks like a year
 
 
 # --- Dates -----------------------------------------------------------------
@@ -419,6 +460,9 @@ def printed_amounts(doc: Document) -> dict[int, str]:
 
 def _amounts(doc: Document, out: Extraction) -> None:
     raws = printed_amounts(doc)
+    if is_premium(doc):
+        _premium(doc, out, raws)
+        return
     rows = [(line, list(dict.fromkeys(abs(f.value) for c in line.cells for f in find_money(c.text)))) for line in doc.lines]
     rates_in_doc = {r for line in doc.lines for r in find_rates(line.text) if r > 0}
 
@@ -480,6 +524,19 @@ def _amounts(doc: Document, out: Extraction) -> None:
     zero_printed = any(_VAT_WORD.search(fold(line.text)) and 0 in find_rates(line.text) for line, _ in rows)
     if (zero_printed or VatLine(totals[0], 0, 0) in options.get(0, ())) and not out["total"].reasons:
         out["vat_lines"] = Field([VatLine(totals[0], 0, 0)], raws.get(totals[0], ""))
+
+
+def _premium(doc: Document, out: Extraction, raws: dict[int, str]) -> None:
+    """Only a total. Its VAT line is worked out later, and always asked."""
+    totals = labelled_totals(doc)
+    if not totals:
+        return
+    put_amounts(out, totals[0], [], raws)
+    printed = sum(abs(f.value) == totals[0] for line in doc.lines for c in line.cells for f in find_money(c.text))
+    if len(totals) > 1:
+        out["total"].flag("several possible totals")
+    elif printed < 2 and not any(totals[0] - amount in raws for amount in raws if 0 < amount < totals[0]):
+        out["total"].flag("nothing to compare this amount with")
 
 
 def _vat_without_net(doc: Document, rows, total: int) -> VatLine | None:

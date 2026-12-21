@@ -15,10 +15,10 @@ def new_ref() -> str:
     return secrets.token_hex(16)
 
 
-def path(ref: str, page: int | None = None) -> Path:
+def path(ref: str, page: int | None = None, large: bool = False) -> Path:
     if not _REF.fullmatch(ref):
         raise ValueError("not a file reference")
-    return FOLDER / (ref if page is None else f"{ref}.{int(page)}")
+    return FOLDER / (ref if page is None else f"{ref}.{int(page)}{'x' if large else ''}")
 
 
 def exists(ref: str | None) -> bool:

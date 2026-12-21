@@ -6,7 +6,7 @@ import { saveCompany, type Company } from '#lib/server/company.ts';
 import { sessionToken } from '#lib/server/cookies.ts';
 import type { Action, Actions, PageServerLoad } from './$types.ts';
 
-const NOTICES = { saved: 'add.saved', discarded: 'add.discarded', erased: 'add.erased' } as const;
+const NOTICES = { saved: 'add.saved', discarded: 'add.discarded', erased: 'add.erased', removed: 'add.removed' } as const;
 
 export const load: PageServerLoad = async (event) => {
 	const token = sessionToken(event.cookies);
@@ -25,13 +25,13 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
-/** Reads a document again that was entered before, or takes a document off the list. */
-const act = (method: 'POST' | 'DELETE', end: string): Action => async (event) => {
-	const id = Number((await event.request.formData()).get('id'));
-	if (!Number.isSafeInteger(id)) return fail(400);
-	const answer = await api<{ problem: string }>(event, method, `/drafts/${id}${end}`, { token: sessionToken(event.cookies) });
-	if (!answer.ok && answer.status !== 404) return fail(answer.status, { problem: problemText(answer.data.problem) });
-	redirect(303, '/add');
+/** Erases one document or several, also while they are being read. */
+const remove: Action = async (event) => {
+	const ids = (await event.request.formData()).getAll('id').map(Number);
+	const right = ids.length && ids.every((id) => Number.isSafeInteger(id) && id > 0);
+	const answer = right && (await api(event, 'POST', '/drafts/discard', { token: sessionToken(event.cookies), body: { ids } }));
+	if (!answer || !answer.ok) return fail(400, { problem: problemText('invalid') });
+	redirect(303, '/add?removed');
 };
 
-export const actions: Actions = { company: saveCompany, read: act('POST', '/read'), discard: act('DELETE', '') };
+export const actions: Actions = { company: saveCompany, remove };

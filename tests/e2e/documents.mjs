@@ -63,6 +63,77 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	assert.equal(await page.getByText('The amounts add up.').count(), 1);
 	assert.match(await page.textContent('.ask'), /Is it due on 11 November 2026\?.*“30 dagen”/s);
 	assert.equal(await page.locator('.document rect').count(), 1);
+	await page.waitForLoadState('networkidle');
+
+	// "Read from" follows the field
+	const from = page.locator('#invoice_number-note');
+	assert.match(await from.textContent(), /Read from “VF\/26\/0891”/);
+	await page.fill('#invoice_number', 'VF/26/0892'); assert.equal(await from.count(), 0);
+	await page.fill('#invoice_number', 'VF/26/0891'); assert.equal(await from.count(), 1);
+	await page.fill('#total', '1144'); assert.equal(await page.locator('#total-note').count(), 0);
+	await page.fill('#total', '1.144,05'); assert.equal(await page.locator('#total-note').count(), 1);
+	await page.fill('#line-0-net', '526'); assert.equal(await page.locator('.source').count(), 0);
+	await page.fill('#line-0-net', '525,00'); await page.fill('#line-0-vat', '110,25'); assert.equal(await page.locator('.source').count(), 1);
+	done('"Read from" disappears after a change, and comes back with the original value');
+
+	// The viewer
+	const state = (where = 'aside') => page.evaluate((where) => {
+		const box = document.querySelector(`${where} .pages`), stack = box.firstElementChild, rect = box.querySelector('rect')?.getBoundingClientRect(), view = box.getBoundingClientRect();
+		return { zoom: Math.round((100 * stack.clientWidth) / box.clientWidth), left: box.scrollLeft, top: box.scrollTop, sharp: box.querySelector('img').src.endsWith('?large'),
+			seen: !!rect && rect.top >= view.top && rect.bottom <= view.bottom && rect.left >= view.left && rect.right <= view.right, x: view.x, y: view.y, width: view.width, height: view.height };
+	}, where);
+	const button = (name, where = 'aside') => page.locator(where).getByRole('button', { name });
+	const sharp = (where = 'aside') => page.waitForFunction((where) => document.querySelector(`${where} .pages img`).src.endsWith('?large'), where);
+	assert.equal((await state()).zoom, 100);
+	await button('Zoom out').click({ force: true }); assert.equal((await state()).zoom, 100);
+	await button('Zoom in').click(); await button('Zoom in').click(); assert.equal((await state()).zoom, 150);
+	await page.waitForTimeout(400); assert.equal((await state()).sharp, false);
+	await button('Zoom in').click(); await sharp(); await shot('viewer-200-dark');
+	assert.ok(await page.locator('aside img').first().evaluate(async (img) => { await img.decode(); return img.naturalWidth; }) > 2500);
+	assert.equal(inMemory(), 4);   // two documents, a page and its sharp image
+	const before = await state();
+	await page.mouse.move(before.x + 200, before.y + 200); await page.mouse.down(); await page.mouse.move(before.x + 120, before.y + 90, { steps: 4 }); await page.mouse.up();
+	const moved = await state();
+	assert.deepEqual([Math.round(moved.left - before.left), Math.round(moved.top - before.top)], [80, 110]);
+	await page.mouse.wheel(0, 100); await page.waitForTimeout(300);
+	assert.deepEqual([(await state()).zoom, (await state()).top > moved.top], [200, true]);
+	await page.keyboard.down('Control'); await page.mouse.wheel(0, -200); await page.keyboard.up('Control');
+	await page.waitForFunction(() => document.querySelector('aside .stack').clientWidth > 2.5 * document.querySelector('aside .pages').clientWidth);
+	for (let i = 0; i < 5; i++) await button('Zoom in').click({ force: true });
+	assert.equal((await state()).zoom, 400);
+	await button('Fit width').click(); assert.equal((await state()).zoom, 100);
+	assert.equal(await page.evaluate(() => devicePixelRatio), 1);   // the page itself didn't zoom
+	done('the viewer zooms with the buttons and Ctrl and the wheel, moves by dragging, and gets sharp above 150%');
+
+	await button('Zoom in').focus();
+	for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+	assert.equal((await state()).zoom, 200);
+	await page.locator('aside .pages').focus(); const still = await state();
+	await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300);
+	assert.ok((await state()).top > still.top && (await state()).left > still.left);
+	await button('Full screen').focus(); await page.keyboard.press('Enter');
+	await page.locator('dialog img').first().evaluate((img) => img.decode()); await shot('viewer-full-dark');
+	assert.ok((await state('dialog')).width > 1200);
+	await button('Zoom in', 'dialog').focus(); await page.keyboard.press('Enter'); assert.equal((await state('dialog')).zoom, 125);
+	await page.keyboard.press('Escape'); assert.equal(await page.locator('dialog[open]').count(), 0);
+	assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Full screen');
+	await button('Full screen').click(); await button('Close', 'dialog').click(); assert.equal(await page.locator('dialog[open]').count(), 0);
+	await button('Fit width').click();
+	done('the viewer with the keyboard: zoom, move, full screen, and Escape brings it back');
+
+	for (const [field, note] of [['total', '#total-note button'], ['invoice_number', '#invoice_number-note button'], ['vat_lines', '.source button']]) {
+		await button('Fit width').click(); await page.locator(note).click(); await page.waitForTimeout(300);
+		const now = await state(); assert.ok(now.seen && now.zoom > 120, `${field} isn't shown: ${JSON.stringify(now)}`);
+	}
+	await page.locator('#invoice_number-note button').click(); await page.waitForTimeout(400); await shot('read-from-dark');
+	await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(100);
+	const sticky = await page.locator('aside .document').boundingBox(); assert.ok(sticky.y >= 0 && sticky.y + sticky.height <= 900, JSON.stringify(sticky));
+	await size(1600, 1000); await page.evaluate(() => scrollTo(0, 0)); await button('Fit width').click(); await shot('review-wide-dark'); await fits('review at 1600 px');
+	const half = (await page.locator('aside').boundingBox()).width / (await page.locator('div.review').boundingBox()).width;
+	assert.ok(half > 0.45 && half < 0.52, `the document takes ${half}`);
+	await size(1280, 900); await page.reload(); await page.locator('.document img').first().evaluate((img) => img.decode());
+	done('"Read from" scrolls to the words, zooms and highlights them; the document stays in view and takes half of a wide screen');
+
 	await shot('review-dark'); await fits('review');
 	const url = page.url();
 	await theme('light'); await page.goto(url); await page.locator('.document img').first().evaluate((img) => img.decode()); await shot('review-light');
@@ -72,6 +143,16 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	assert.match(await page.textContent('[role=alert]'), /Still needed: Category/);
 	await page.selectOption('#category', 'restaurants');
 	assert.notEqual(await page.inputValue('#line-0-deductible'), '');
+	// The deductible % follows the category, except on a line that was changed by hand
+	await page.fill('#line-1-deductible', '35'); await page.selectOption('#category', 'car_fuel');
+	assert.deepEqual([await page.inputValue('#line-0-deductible'), await page.inputValue('#line-1-deductible')], ['50', '35']);
+	// Insurance is exempt, as a question
+	await page.selectOption('#category', 'insurance');
+	assert.deepEqual([await page.inputValue('#vat_treatment'), await page.inputValue('#line-0-deductible'), await page.inputValue('#line-1-deductible')], ['exempt', '0', '35']);
+	assert.match(await page.textContent('.ask'), /2 things to confirm/);
+	await page.selectOption('#category', 'software'); assert.deepEqual([await page.inputValue('#vat_treatment'), await page.inputValue('#line-0-deductible')], ['belgium', '100']);
+	assert.match(await page.textContent('.ask'), /One thing to confirm/);
+	await page.fill('#line-1-deductible', '100');
 	await page.selectOption('#category', 'software'); assert.equal(await page.inputValue('#line-0-deductible'), '100');
 	await page.selectOption('#vat_treatment', 'exempt'); assert.equal(await page.inputValue('#line-0-deductible'), '0');
 	await page.selectOption('#vat_treatment', 'belgium'); await page.selectOption('#category', 'restaurants');
@@ -90,14 +171,64 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	// The same file again
 	await page.goto(`${base}/add`); await page.waitForLoadState('networkidle');
 	await page.setInputFiles('#files', file('catering-copy.pdf', 'again'));
-	await page.getByText(/Already entered on/).waitFor(); await shot('duplicate-dark');
-	await page.getByRole('button', { name: 'Read it anyway' }).click();
+	await page.getByRole('link', { name: /to confirm/ }).waitFor();
+	await page.getByText('This exact file was already uploaded.').waitFor(); await shot('duplicate-dark');
 	await page.getByRole('link', { name: /to confirm/ }).click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
 	assert.equal(await page.inputValue('#category'), 'restaurants');
-	await answerAll(); await page.getByRole('button', { name: 'Save and erase the document' }).click();
-	assert.match(await page.textContent('[role=alert]'), /already have an entry/); await shot('review-duplicate-dark');
-	await page.getByRole('button', { name: 'Discard' }).click(); await page.getByText('Document erased. Nothing was saved.').waitFor();
-	done('the same file again is recognised, the supplier is remembered, and discarding erases it');
+	assert.match(await page.textContent('.ask'), /already have \(12\/10\/2026, €\s1\.144,05\)\. Save it anyway\?/); await shot('review-duplicate-dark');
+	await page.getByRole('button', { name: "Yes, it's a different one" }).click();
+	assert.match(await page.textContent('.ask'), /Is it due on/);
+	await page.reload(); await page.waitForLoadState('networkidle');
+	await page.getByRole('button', { name: 'Discard this one' }).click(); await page.getByText('Document erased. Nothing was saved.').waitFor();
+	done('the same file again is marked, opens normally with a question, and discarding erases it');
+
+	// Two close invoices, a copy of the first, and one with nothing optional on it. Then removing.
+	const read = async (name, link = /confirm|Ready/) => {
+		const before = await rows.count();
+		await page.setInputFiles('#files', file(`${name}.pdf`, name));
+		await page.waitForFunction((n) => document.querySelectorAll('.waiting li').length === n && !document.querySelector('.waiting progress'), before + 1);
+		assert.equal(await rows.first().getByRole('link', { name: link }).count(), 1);
+	};
+	await read('one', 'Ready to save'); await read('other', 'Ready to save');
+	assert.equal(await page.getByText('already uploaded').count(), 0);
+	await read('copy', '1 to confirm'); await rows.first().getByRole('link').click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
+	assert.match(await page.textContent('.ask'), /already have \(30\/11\/2026, €\s496,10\)/);
+	await page.fill('#invoice_number', '2026-0299'); assert.equal(await page.locator('.ask').count(), 0);   // corrected: another invoice
+	await page.fill('#invoice_number', '2026-0212'); assert.equal(await page.locator('.ask').count(), 1);
+	await page.goto(`${base}/add`); await page.waitForLoadState('networkidle');
+	done('two close invoices are both ready; the same supplier and number gives the question');
+
+	await read('bare', /to confirm/); await rows.first().getByRole('link').click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
+	const cards = [];
+	await page.selectOption('#category', 'other');
+	while (await page.locator('.ask').count()) {
+		const title = await page.textContent('.ask h2'); cards.push(title);
+		if (/No country/.test(title)) { await shot('review-absent-dark'); await page.getByRole('button', { name: 'Add it' }).click(); await page.selectOption('#ask-country', 'BE'); await page.getByRole('button', { name: 'Use this' }).click(); }
+		else await page.click('.ask .yes');
+	}
+	assert.deepEqual(cards.filter((one) => one.startsWith('No ')), ['No VAT number on this document?', 'No country on this document?', 'No invoice number on this document?', 'No due date on this document?']);
+	assert.equal(await page.inputValue('#country'), 'BE'); await save();
+	done('what is optional and missing is asked once, and then no longer blocks saving');
+
+	await read('premium', /to confirm/); await rows.first().getByRole('link').click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
+	assert.deepEqual([await page.inputValue('#vat_treatment'), await page.inputValue('#line-0-deductible')], ['exempt', '0']);
+	while (!/insurance, exempt/.test(await page.textContent('.ask h2'))) await page.click('.ask .yes');
+	await shot('review-insurance-dark'); await page.click('.ask .yes'); await page.selectOption('#category', 'insurance');
+	assert.equal(await page.locator('.ask').count(), 0); await save();
+	done('an insurance premium is proposed as exempt, as a question');
+
+	await page.setInputFiles('#files', file('slow.jpg', 'photo')); await page.locator('.waiting progress').waitFor();
+	const count = await rows.count();
+	await rows.first().getByRole('button', { name: 'Remove' }).click(); await shot('remove-dark');
+	await page.keyboard.press('Escape'); assert.match(await page.evaluate(() => document.activeElement.id), /^remove-\d+$/);
+	await page.keyboard.press('Enter'); assert.equal(await page.evaluate(() => document.activeElement.id), 'remove-yes'); await page.keyboard.press('Enter');
+	await page.getByText('Removed and erased.').waitFor(); assert.equal(await rows.count(), count - 1);
+	await page.getByRole('button', { name: 'Remove all' }).click(); await page.getByRole('button', { name: 'Keep' }).click(); assert.equal(await rows.count(), count - 1);
+	await page.getByRole('button', { name: 'Remove all' }).click(); await shot('remove-all-dark'); await fits('remove all'); await page.getByRole('button', { name: 'Yes, erase' }).click();
+	await page.getByText('No documents waiting.').waitFor(); assert.equal(inMemory(), 0);
+	assert.equal(await page.getByRole('button', { name: 'Remove all' }).count(), 0);
+	done('Remove and Remove all ask first, and erase the files, also while one is being read');
+	await read('xml');
 
 	// Peppol: nothing to confirm
 	await page.getByRole('link', { name: 'Ready to save' }).click(); await page.getByRole('heading', { name: 'Peppol document' }).waitFor();
@@ -126,14 +257,25 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	await fits('phone review'); await shot('review-phone-dark');
 	await page.getByRole('button', { name: 'View the document' }).click();
 	await page.locator('dialog img').evaluate((img) => img.decode()); await shot('review-phone-document');
+	assert.equal((await state('dialog')).zoom, 100);
+	// Two fingers, as a phone sends them
+	const touch = await page.context().newCDPSession(page);
+	const fingers = (type, apart) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: apart ? [{ x: 195 - apart, y: 400, id: 0 }, { x: 195 + apart, y: 400, id: 1 }] : [] });
+	await fingers('touchStart', 40); for (const apart of [60, 80, 100]) await fingers('touchMove', apart); await fingers('touchEnd', 0);
+	assert.equal((await state('dialog')).zoom, 250); await sharp('dialog'); await shot('review-phone-zoomed');
+	await touch.detach();
 	await page.keyboard.press('Escape'); assert.equal(await page.locator('dialog[open]').count(), 0);
 	await page.getByRole('button', { name: 'Save and erase the document' }).click();
 	assert.ok(await page.locator('#category').isVisible());   // the details open where something is missing
+	assert.equal(await page.locator('#total-note button').count(), 0);   // a photo: where the words stand isn't known
 	await page.selectOption('#category', 'other'); await fits('phone review, details'); await page.screenshot({ path: shot.path('review-phone-details'), fullPage: true });
 	await answerAll(); await save(); await shot('saved-phone-dark');
 	await theme('light'); await page.goto(`${base}/add`); await page.waitForLoadState('networkidle'); await shot('add-phone-light');
 	await open(file('eu.pdf', 'eu'), /confirm|Ready/);
 	await shot('review-phone-light');
+	await page.getByRole('button', { name: 'Edit details' }).click(); await page.locator('#total-note button').click();
+	await page.waitForTimeout(500); assert.ok((await state('dialog')).seen && (await state('dialog')).zoom > 200); await shot('read-from-phone-light');
+	await page.getByRole('button', { name: 'Close' }).click(); await page.getByRole('button', { name: 'Hide details' }).click();
 	await page.setViewportSize({ width: 320, height: 640 }); await fits('review at 320 px'); await size(1280, 900);
 	await page.locator('aside img').first().evaluate((img) => { img.loading = 'eager'; return img.decode(); }); await shot('review-eu-light');
 	assert.match(await page.textContent('.entry'), /due and deductible, so it cancels out/);
@@ -166,7 +308,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	assert.match(await page.textContent('.types'), /Peppol XML.*PDF.*Photos and scans/s);
 	await size(390, 844); await fits('quality'); await shot('quality-phone'); await page.goto(`${base}/settings`); await fits('settings'); await shot('settings-phone');
 	await size(1280, 770);
-	await page.goto(base); await page.getByRole('heading', { name: 'Entries saved: 4' }).waitFor(); await shot('overview-count');
+	await page.goto(base); await page.getByText('Your figures will show here once the overview is built.').waitFor(); assert.doesNotMatch(await page.textContent('.overview section'), /\d/); await shot('overview-later');
 	done('settings and the quality page');
 	await theme('light'); await page.goto(base);
 }

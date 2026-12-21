@@ -15,13 +15,17 @@
 	<div class="ring">
 		<Ring band={12} gap={1.3} rest="track" labels={quarters}>
 			<p>{t('overview.ring')}</p>
-			<p class="none">{t('overview.ringEmpty')}</p>
+			{#if !data.count}<p class="none">{t('overview.ringEmpty')}</p>{/if}
 		</Ring>
 	</div>
 	<section>
 		<p class="muted">{t('overview.kept')}</p>
-		<h2>{data.count ? t('overview.count', { count: data.count }) : t('overview.empty')}</h2>
-		<p class="help muted">{data.count ? t('overview.countHelp') : t('overview.emptyHelp')}</p>
+		{#if data.count}
+			<p class="later">{t('overview.later')}</p>
+		{:else}
+			<h2>{t('overview.empty')}</h2>
+			<p class="help muted">{t('overview.emptyHelp')}</p>
+		{/if}
 		<a class="button" href="/add">{t('overview.add')}</a>
 	</section>
 </div>
@@ -58,6 +62,15 @@
 		font-stretch: 112%;
 		line-height: 1;
 		letter-spacing: -0.03em;
+	}
+
+	.later {
+		max-width: 26rem;
+		font-size: 1.6rem;
+		font-weight: 700;
+		line-height: 1.25;
+		letter-spacing: -0.02em;
+		text-wrap: balance;
 	}
 
 	.help {

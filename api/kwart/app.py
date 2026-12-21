@@ -225,16 +225,11 @@ def draft(number: int, db: Database, _: SignedIn):
 
 
 @app.get("/drafts/{number}/pages/{page}")
-def draft_page(number: int, page: int, db: Database, _: SignedIn):
-    image = documents.page_image(db, number, page, now())
+def draft_page(number: int, page: int, db: Database, _: SignedIn, large: bool = False):
+    image = documents.page_image(db, number, page, now(), large)
     if not image:
         raise HTTPException(404)
     return Response(image, media_type="image/jpeg")
-
-
-@app.post("/drafts/{number}/read", status_code=204)
-def read_draft(number: int, db: Database, _: SignedIn):
-    documents.read_anyway(db, number, now())
 
 
 @app.post("/drafts/{number}/save", status_code=201)
@@ -245,6 +240,15 @@ def save_draft(number: int, body: documents.NewEntry, db: Database, _: SignedIn,
 @app.delete("/drafts/{number}", status_code=204)
 def discard_draft(number: int, db: Database, _: SignedIn, ip: ClientIp):
     documents.discard(db, number, ip, now())
+
+
+class Drafts(BaseModel):
+    ids: list[int] = Field(max_length=100)
+
+
+@app.post("/drafts/discard", status_code=204)
+def discard_drafts(body: Drafts, db: Database, _: SignedIn, ip: ClientIp):
+    documents.discard_all(db, body.ids, ip, now())
 
 
 @app.get("/entries")

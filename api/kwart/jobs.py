@@ -18,6 +18,7 @@ from .models import Company, Draft
 
 SECONDS = 60            # for one document
 CHECK_SECONDS = 15      # for accepting it
+DRAW_SECONDS = 12       # for one sharp page
 CLEAN_EVERY = 15 * 60
 ORPHAN_AFTER = 10 * 60  # a file without a draft may be an upload that isn't finished
 
@@ -25,6 +26,7 @@ _wake, _stop = threading.Event(), threading.Event()
 _running: dict[str, subprocess.Popen] = {}
 _running_lock = threading.Lock()
 _checks = threading.Semaphore(2)
+_draws = threading.Semaphore(1)
 
 
 def today(now: datetime) -> str:
@@ -79,8 +81,17 @@ def check(ref: str) -> dict:
         return _child("check", ref, CHECK_SECONDS)
 
 
+def draw_large(ref: str, page: int, source: str) -> bool:
+    """Makes the sharp image of one page, one at a time. Without memory or time for it, there is none."""
+    target = files.path(ref, page, large=True)
+    with _draws:
+        if not target.exists() and files.exists(ref):
+            _child("draw", ref, DRAW_SECONDS, {"page": page, "source": source})
+    return target.exists()
+
+
 def stop(ref: str | None) -> None:
-    """Stops the reading of a document that is being discarded."""
+    """Stops what is being done with a document that is being erased."""
     with _running_lock:
         process = _running.get(ref or "")
     if process:
@@ -126,6 +137,7 @@ def run_next(now: datetime) -> bool:
         if result:
             fields = result["fields"]
             draft.extracted = {"kind": result["kind"], "summary": result["summary"], "places": result["places"],
+                               "insurance": result["insurance"],
                                "fields": {n: {"value": f["value"], "raw": f["raw"]} for n, f in fields.items()}}
             draft.flags = {n: {"status": f["status"], "reasons": f["reasons"]} for n, f in fields.items()}
             draft.state = "ready"
@@ -153,7 +165,8 @@ def clean(now: datetime) -> int:
 def recover() -> None:
     """After a restart the folder is empty: what was still waiting can't be read any more."""
     with open_db() as db:
-        for draft in db.scalars(select(Draft).where(Draft.state.in_(("waiting", "reading", "recognising")))):
+        # "duplicate" is from an older version, which didn't read the same file twice.
+        for draft in db.scalars(select(Draft).where(Draft.state.in_(("duplicate", "waiting", "reading", "recognising")))):
             here = files.exists(draft.file_ref)
             draft.state, draft.problem = ("waiting", None) if here else ("failed", "gone")
         db.commit()

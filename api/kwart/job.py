@@ -2,6 +2,7 @@
 
     python -m kwart.job check <file>                 is this a file Kwart accepts?
     python -m kwart.job read <file>  < settings      page images, then the values
+    python -m kwart.job draw <file>  < settings      one page again, sharp enough to zoom in
 
 It answers with lines of JSON. The parent (jobs.py) stops it when it takes too long. Uses the rules only, never a model.
 """
@@ -14,7 +15,8 @@ from pathlib import Path
 
 MEMORY = 2 << 30
 MAX_PIXELS = 80_000_000
-PAGE_WIDTH, PAGE_HEIGHT = 1200, 2400
+# The largest image of a page, in pixels: to look at, and to zoom in.
+PAGE, LARGE = (1200, 2400), (2800, 5600)
 
 # What ReadError says, and the key of the text the user sees.
 _READ_ERRORS = {
@@ -97,25 +99,57 @@ def check(data: bytes) -> str:
 
 # --- Pages as images --------------------------------------------------------
 
-def _draw_pdf(data: bytes, target: Path) -> int:
+def _open_pdf(data: bytes):
     import pypdfium2
 
     pdf = pypdfium2.PdfDocument(data)
     pdf.init_forms()
+    return pdf
+
+
+def _draw_page(page, limits: tuple[int, int], target: str, most: float) -> None:
+    width, height = page.get_size()
+    scale = min(limits[0] / width, limits[1] / height, most)
+    page.render(scale=scale).to_pil().convert("RGB").save(target, "JPEG", quality=82)
+
+
+def _draw_pdf(data: bytes, target: Path) -> int:
+    pdf = _open_pdf(data)
     for number, page in enumerate(pdf, 1):
-        width, height = page.get_size()
-        scale = min(PAGE_WIDTH / width, PAGE_HEIGHT / height, 4)
-        page.render(scale=scale).to_pil().convert("RGB").save(f"{target}.{number}", "JPEG", quality=82)
+        _draw_page(page, PAGE, f"{target}.{number}", 4)
     return len(pdf)
 
 
-def _draw_photo(data: bytes, target: Path) -> int:
+def _draw_photo(data: bytes, target: Path, size: tuple[int, int] = (1600, 2400), end: str = ".1") -> int:
     from .extraction.ocr import open_image
 
     image = open_image(data)
-    image.thumbnail((1600, 2400))
-    image.convert("RGB").save(f"{target}.1", "JPEG", quality=82)
+    image.thumbnail(size)
+    image.convert("RGB").save(f"{target}{end}", "JPEG", quality=82)
     return 1
+
+
+def draw_large(path: Path, settings: dict) -> None:
+    """Under another name until it is complete, so half an image is never shown."""
+    number, data = int(settings["page"]), path.read_bytes()
+    part = Path(f"{path}.{number}x.part")
+    if settings["source"] == "pdf":
+        _draw_page(_open_pdf(data)[number - 1], LARGE, str(part), 9)
+    else:
+        _draw_photo(data, path, (3200, 4800), f".{number}x.part")
+    part.rename(f"{path}.{number}x")
+    say(kind="drawn")
+
+
+def _printed(text, words: str) -> list[tuple[int, int]]:
+    """Where these words are printed on a page, but not inside a longer word or number: 6,10 isn't in 496,10."""
+    hits, search = [], text.search(words)
+    while hit := search.get_next():
+        start, count = hit
+        around = (text.get_text_range(start - 1, 1) if start else "") + text.get_text_range(start + count, 1)
+        if not any(c.isalnum() for c in around):
+            hits.append(hit)
+    return hits
 
 
 def _places(data: bytes, raws: dict[str, str]) -> dict[str, list[int]]:
@@ -130,8 +164,9 @@ def _places(data: bytes, raws: dict[str, str]) -> dict[str, list[int]]:
         text = page.get_textpage()
         for name, raw in raws.items():
             words = raw.split("\n")[0]
-            hit = text.search(words).get_next() if words and name not in found else None
-            if not hit or not text.count_rects(*hit):
+            # The total stands last, after the lines that can show the same amount. Everything else stands first.
+            hits = _printed(text, words) if words and (name == "total" or name not in found) else []
+            if not hits or not text.count_rects(*(hit := hits[-1 if name == "total" else 0])):
                 continue
             x0, y0, x1, y1 = text.get_rect(0)
             place = [round(1000 * v) for v in (
@@ -158,6 +193,16 @@ def _xml_details(data: bytes, ctx) -> tuple[str, dict]:
         for line in [*root.findall("InvoiceLine"), *root.findall("CreditNoteLine")][:50]
     ]
     return ("in" if own else "out"), {"supplier": (names[0] or "")[:200], "customer": (names[1] or "")[:200], "items": items}
+
+
+def _is_insurance(doc, fields: dict) -> bool:
+    """A premium that shows no VAT, so probably exempt."""
+    from .extraction.rules import is_premium, mentions_premium
+    from .extraction.ubl import _parse
+
+    if any(vat for _, _, vat in fields["vat_lines"]["value"] or []):
+        return False
+    return mentions_premium(" ".join(_parse(doc.xml).itertext())) if doc.kind == "xml" else is_premium(doc)
 
 
 def _printed_direction(doc, ctx, out) -> tuple[str, list[str]]:
@@ -217,7 +262,7 @@ def values(data: bytes, ctx) -> dict:
         field["status"] = ("missing" if field["value"] is None else "calculated" if "calculated" in field["reasons"]
                            else "flagged" if field["reasons"] else "ok")
     places = _places(data, {n: f["raw"] for n, f in fields.items()}) if doc.kind == "pdf" else {}
-    return {"kind": doc.kind, "fields": fields, "summary": summary, "places": places}
+    return {"kind": doc.kind, "fields": fields, "summary": summary, "places": places, "insurance": _is_insurance(doc, fields)}
 
 
 def read_document(path: Path, settings: dict) -> None:
@@ -255,6 +300,8 @@ def main() -> None:
     try:
         if command == "check":
             say(kind=check(path.read_bytes()))
+        elif command == "draw":
+            draw_large(path, json.load(sys.stdin))
         else:
             read_document(path, json.load(sys.stdin))
     except Refused as refused:
