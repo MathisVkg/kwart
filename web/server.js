@@ -54,6 +54,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split(/[\\/]/).a
 		console.warn(`Ignored forwarding headers from ${peer}. If that is your reverse proxy, set KWART_PROXY=${peer}`);
 	});
 	process.env.ADDRESS_HEADER = ADDRESS;
+	process.env.BODY_SIZE_LIMIT = '21M';   // for documents. hooks.server.ts keeps everything else small.
 	const { handler } = await import('./build/handler.js');
 	const server = http.createServer((req, res) => {
 		prepare(req);

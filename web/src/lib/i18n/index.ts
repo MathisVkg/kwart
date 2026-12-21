@@ -8,6 +8,8 @@ export type Key = Paths<typeof en>;
 export const languages = { en: { name: 'English', messages: en } };
 export type Language = keyof typeof languages;
 export const language: Language = 'en';
+/** How dates and countries are written in that language. */
+export const locale = 'en-GB';
 
 function missing(key: string) {
 	if (import.meta.env?.DEV) console.warn(`No '${language}' text for '${key}'`);

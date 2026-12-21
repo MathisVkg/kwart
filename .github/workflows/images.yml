@@ -37,7 +37,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            tests/e2e/package-lock.json
 
       - name: Test web
         run: |
@@ -77,11 +79,21 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: |
+            kwart-web
             ${{ env.WEB }}:${{ env.VERSION }}
             ${{ env.WEB }}:latest
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
+
+      # The two images just built, with keys made for this run only. Edge is already on GitHub's machines.
+      - name: Test both in a browser
+        env:
+          KWART_SECRETS_DIR: ${{ runner.temp }}/secrets
+        run: |
+          python3 api/tools/keys.py generate "$KWART_SECRETS_DIR"
+          npm ci --prefix tests/e2e --no-audit --no-fund
+          sh tests/e2e/run.sh
 
       # The images are public. .dockerignore keeps these files out; this makes sure of it.
       - name: Check that no private file is in an image

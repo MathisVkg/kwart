@@ -104,6 +104,31 @@ select {
 	border-radius: 10px;
 }
 
+.button.quiet {
+	border-color: var(--line-strong);
+	background: none;
+	color: var(--text);
+}
+
+.button.ask {
+	border-color: var(--ask);
+	background: var(--ask);
+	color: var(--ask-text);
+}
+
+.button:disabled {
+	border-color: var(--line-strong);
+	background: none;
+	color: var(--text-muted);
+	cursor: not-allowed;
+}
+
+.notice {
+	padding: 0.85rem 1.1rem;
+	border-radius: 12px;
+	background: var(--panel);
+}
+
 /* Looks like a link, but sends a form. */
 .link {
 	padding: 0.65rem 0;

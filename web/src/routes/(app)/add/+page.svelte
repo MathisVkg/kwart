@@ -1,36 +1,226 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
+	import CompanyForm from '#lib/components/CompanyForm.svelte';
+	import Problem from '#lib/components/Problem.svelte';
+	import { MAX_BYTES, problemText, type Waiting } from '#lib/documents.ts';
+	import { formatAmount, formatDate } from '#lib/format.ts';
 	import { t } from '#lib/i18n/index.ts';
+
+	let { data, form } = $props();
+
+	type Sending = { key: number; name: string; problem: string | null };
+	let sending = $state<Sending[]>([]);
+	let over = $state(false);
+	let key = 0;
+	let queue: Promise<void> = Promise.resolve();
+	let files = $state<HTMLInputElement>()!;
+	let camera = $state<HTMLInputElement>()!;
+
+	const working = (draft: Waiting) => ['waiting', 'reading', 'recognising'].includes(draft.state);
+	const busy = $derived(data.drafts.some(working));
+
+	$effect(() => {
+		if (!busy) return;
+		const timer = setInterval(() => invalidateAll(), 1500);
+		return () => clearInterval(timer);
+	});
+
+	/** One file after the other. Each becomes its own document. */
+	function add(list: FileList | null | undefined) {
+		for (const file of list ?? []) {
+			sending.push({ key: ++key, name: file.name, problem: null });
+			const row = sending[sending.length - 1];
+			queue = queue.then(() => send(file, row));
+		}
+	}
+
+	async function send(file: File, row: Sending) {
+		let problem = file.size > MAX_BYTES ? 'size' : null;
+		if (!problem) {
+			try {
+				const answer = await fetch('/add/upload', {
+					method: 'POST',
+					headers: {
+						'content-type': 'application/octet-stream',
+						'x-file-name': encodeURIComponent(file.name.slice(0, 200).toWellFormed())
+					},
+					body: file
+				});
+				if (answer.redirected) return location.reload(); // signed out in the meantime
+				problem = answer.ok ? null : answer.status === 413 ? 'size' : ((await answer.json()).problem ?? 'failed');
+			} catch {
+				problem = 'failed';
+			}
+		}
+		if (problem) {
+			row.problem = problemText(problem);
+		} else {
+			await invalidateAll();
+			dismiss(row);
+		}
+	}
+
+	function dismiss(row: Sending) {
+		sending = sending.filter((other) => other.key !== row.key);
+	}
+
+	function picked(event: Event & { currentTarget: HTMLInputElement }) {
+		add(event.currentTarget.files);
+		event.currentTarget.value = '';
+	}
+
+	function drop(event: DragEvent) {
+		event.preventDefault();
+		over = false;
+		add(event.dataTransfer?.files);
+	}
+
+	function about(draft: Waiting): string {
+		if (draft.state === 'failed') return problemText(draft.problem ?? 'heavy');
+		if (!draft.available) return t('add.gone');
+		const euros = (draft.currency ?? 'EUR') === 'EUR' && draft.total !== null;
+		const known = [draft.supplier, euros && formatAmount(draft.credit ? -draft.total! : draft.total!)].filter(Boolean).join(', ');
+		return draft.source === 'xml' ? [known, t('add.peppol')].filter(Boolean).join('. ') : known;
+	}
 </script>
 
 <svelte:head><title>{t('app.title', { page: t('add.title') })}</title></svelte:head>
+<!-- A file dropped beside the drop zone would replace the page. -->
+<svelte:window ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
 
-<div class="columns">
-	<div class="page">
-		<h1>{t('add.title')}</h1>
-		<section class="drop">
-			<svg viewBox="0 0 54 50" aria-hidden="true">
-				<path class="arrow" d="M27 36V4M14 17 27 4l13 13" />
-				<path class="tray" d="M3 31v16h48V31" />
-			</svg>
-			<h2>{t('add.notReady')}</h2>
-			<p class="muted">{t('add.notReadyHelp')}</p>
-		</section>
+{#snippet progress(state: 'sending' | 'waiting' | 'reading' | 'recognising')}
+	<div class="progress">
+		<progress aria-label={t(`add.states.${state}`)}></progress>
+		<span class="muted">{t(`add.states.${state}`)}</span>
 	</div>
-	<div class="page waiting">
-		<h2>{t('add.waiting')}</h2>
-		<p class="muted">{t('add.empty')}</p>
-		<section class="note">
-			<h3>{t('add.privacy')}</h3>
-			<p class="muted">{t('add.privacyHelp')}</p>
-		</section>
+{/snippet}
+
+{#if !data.company}
+	<div class="page company">
+		<h1>{t('company.title')}</h1>
+		<p class="muted">{t('company.intro')}</p>
+		<CompanyForm action="?/company" company={null} {form} />
 	</div>
-</div>
+{:else}
+	<div class="columns">
+		<div class="page">
+			<h1>{t('add.title')}</h1>
+			{#if data.notice}
+				<p class="notice" role="status">
+					{data.notice}
+					{#if data.saved}<a href="/entries/{data.saved}">{t('add.seeEntry')}</a>{/if}
+				</p>
+			{/if}
+			<div
+				class={['drop', { over }]}
+				role="group"
+				aria-label={t('add.drop')}
+				ondragover={() => (over = true)}
+				ondragleave={() => (over = false)}
+				ondrop={drop}
+			>
+				<svg viewBox="0 0 54 50" aria-hidden="true">
+					<path class="arrow" d="M27 36V4M14 17 27 4l13 13" />
+					<path class="tray" d="M3 31v16h48V31" />
+				</svg>
+				<h2>{t('add.drop')}</h2>
+				<p class="muted">{t('add.types')}</p>
+				<button type="button" class="button" onclick={() => files.click()}>{t('add.choose')}</button>
+			</div>
+			<div class="phone">
+				<button type="button" class="photo" onclick={() => camera.click()}>
+					<svg viewBox="0 0 46 40" aria-hidden="true">
+						<path d="M2 9h10l4-7h14l4 7h10v29H2z" /><circle cx="23" cy="22" r="8" />
+					</svg>
+					{t('add.photograph')}
+				</button>
+				<button type="button" class="button quiet" onclick={() => files.click()}>{t('add.chooseOne')}</button>
+			</div>
+			<input
+				bind:this={files}
+				id="files"
+				type="file"
+				multiple
+				hidden
+				onchange={picked}
+				accept=".pdf,.xml,.jpg,.jpeg,.png,application/pdf,application/xml,text/xml,image/jpeg,image/png"
+			/>
+			<input bind:this={camera} id="camera" type="file" hidden onchange={picked} accept="image/*" capture="environment" />
+		</div>
+		<div class="page waiting">
+			<h2>{t('add.waiting')}</h2>
+			<Problem text={form && !form.field ? form.problem : null} />
+			{#if !data.drafts.length && !sending.length}<p class="muted">{t('add.empty')}</p>{/if}
+			<ul aria-live="polite">
+				{#each sending as row (row.key)}
+					<li>
+						<div class="about">
+							<h3>{row.name}</h3>
+							{#if row.problem}<p>{row.problem}</p>{/if}
+						</div>
+						{#if row.problem}
+							<button type="button" class="button quiet" onclick={() => dismiss(row)}>{t('add.dismiss')}</button>
+						{:else}
+							{@render progress('sending')}
+						{/if}
+					</li>
+				{/each}
+				{#each data.drafts as draft (draft.id)}
+					<li>
+						<div class="about">
+							<h3>{draft.name}</h3>
+							{#if draft.duplicate}
+								<p class="muted">
+									{t('add.duplicate', { date: formatDate(draft.duplicate.date) })}
+									<a href="/entries/{draft.duplicate.id}">{t('add.seeEntry')}</a>
+								</p>
+							{:else if draft.state === 'ready' || draft.state === 'failed'}
+								<p class="muted">{about(draft)}</p>
+							{/if}
+						</div>
+						{#if draft.state === 'waiting' || draft.state === 'reading' || draft.state === 'recognising'}
+							{@render progress(draft.state)}
+						{:else if draft.state === 'duplicate'}
+							<form method="POST" class="choices">
+								<input type="hidden" name="id" value={draft.id} />
+								<button class="button quiet" formaction="?/read">{t('add.readAnyway')}</button>
+								<button class="button quiet" formaction="?/discard">{t('add.discard')}</button>
+							</form>
+						{:else}
+							<a class={['button', draft.questions || draft.state === 'failed' ? 'ask' : 'quiet']} href="/add/{draft.id}">
+								{draft.state === 'failed'
+									? t('add.complete')
+									: draft.questions
+										? t('add.toConfirm', { count: draft.questions })
+										: t('add.ready')}
+								<span class="visually-hidden">{draft.name}</span>
+							</a>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+			<section class="note">
+				<h3>{t('add.privacy')}</h3>
+				<p class="muted">{t('add.privacyHelp')}</p>
+			</section>
+		</div>
+	</div>
+{/if}
 
 <style>
+	.company {
+		max-width: 480px;
+	}
+
 	.columns {
 		display: grid;
 		grid-template-columns: 6fr 5fr;
 		gap: 56px;
+	}
+
+	.columns > * {
+		min-width: 0;
+		align-content: start;
 	}
 
 	.drop {
@@ -44,6 +234,11 @@
 		border-radius: 18px;
 		background: var(--panel);
 		text-align: center;
+	}
+
+	.over {
+		border-color: var(--action);
+		background: var(--track);
 	}
 
 	.drop h2 {
@@ -70,14 +265,60 @@
 		stroke: var(--text);
 	}
 
+	.phone {
+		display: none;
+	}
+
 	.waiting {
-		align-content: start;
 		padding-top: 1rem;
+	}
+
+	ul {
+		list-style: none;
+	}
+
+	li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.6rem 1.25rem;
+		padding-block: 17px;
+		border-bottom: 1px solid var(--line);
+	}
+
+	li:first-child {
+		padding-top: 0;
+	}
+
+	.about {
+		flex: 1 1 14rem;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.choices {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.6rem;
+	}
+
+	.progress {
+		display: grid;
+		gap: 4px;
+		width: 150px;
+		font-size: 0.9rem;
+	}
+
+	progress {
+		width: 100%;
+		height: 8px;
+		accent-color: var(--action);
 	}
 
 	.note {
 		display: grid;
 		gap: 0.3rem;
+		margin-top: 0.5rem;
 		padding: 1.25rem 1.4rem;
 		border-radius: 16px;
 		background: var(--panel);
@@ -88,18 +329,55 @@
 		font-size: 1.06rem;
 	}
 
+	@media (max-width: 959px) {
+		.columns {
+			gap: 32px;
+		}
+	}
+
 	@media (max-width: 719px) {
 		.columns {
-			grid-template-columns: 1fr;
+			grid-template-columns: minmax(0, 1fr);
 			gap: 28px;
 		}
 
 		.drop {
-			min-height: 240px;
+			display: none;
+		}
+
+		.phone {
+			display: grid;
+			gap: 18px;
+		}
+
+		.photo {
+			display: grid;
+			place-content: center;
+			justify-items: center;
+			gap: 18px;
+			min-height: 190px;
+			border: 0;
+			border-radius: 18px;
+			background: var(--ask);
+			color: var(--ask-text);
+			font-size: 1.4rem;
+			font-weight: 700;
+			cursor: pointer;
+		}
+
+		.photo svg {
+			width: 46px;
+			stroke: var(--ask-text);
+			stroke-width: 4;
+			stroke-linejoin: miter;
 		}
 
 		.waiting {
 			padding-top: 0;
+		}
+
+		.about {
+			flex-basis: 100%;
 		}
 	}
 </style>

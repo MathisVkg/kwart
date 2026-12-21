@@ -12,6 +12,9 @@
 		return here ? 'page' : undefined;
 	};
 
+	// On a phone, a review fills the screen.
+	const review = $derived(page.route.id === '/(app)/add/[id]');
+
 	const desktop = [
 		{ path: '/', label: t('nav.overview') },
 		{ path: '/entries', label: t('nav.entries') },
@@ -28,7 +31,7 @@
 
 <a class="skip button" href="#content">{t('nav.skip')}</a>
 
-<header>
+<header class={{ review }}>
 	<a class="home" href="/" aria-label={t('nav.home')}><Logo /></a>
 	<nav class="tabs" aria-label={t('nav.main')}>
 		{#each desktop as { path, label } (path)}
@@ -36,15 +39,16 @@
 		{/each}
 	</nav>
 	<div class="actions">
-		<ThemeSwitch />
-		<form method="POST" action="/sign-out"><button class="link">{t('nav.signOut')}</button></form>
+		<a class="settings" href="/settings" aria-current={current('/settings')}>{t('nav.settings')}</a>
+		<div class="wide"><ThemeSwitch /></div>
+		<form class="wide" method="POST" action="/sign-out"><button class="link">{t('nav.signOut')}</button></form>
 		<a class="button add" href="/add" aria-current={current('/add')}>{t('nav.addDocument')}</a>
 	</div>
 </header>
 
-<main id="content" tabindex="-1">{@render children()}</main>
+<main id="content" class={{ review }} tabindex="-1">{@render children()}</main>
 
-<nav class="bar" aria-label={t('nav.main')}>
+<nav class={["bar", { review }]} aria-label={t('nav.main')}>
 	{#each phone as { path, label, icon } (path)}
 		<a href={path} aria-current={current(path)}><Icon name={icon} />{label}</a>
 	{/each}
@@ -113,6 +117,17 @@
 		white-space: nowrap;
 	}
 
+	.settings {
+		padding-block: 0.65rem;
+		color: var(--text-muted);
+		text-decoration: none;
+	}
+
+	.settings[aria-current] {
+		color: var(--text);
+		font-weight: 700;
+	}
+
 	.bar {
 		display: none;
 	}
@@ -150,6 +165,11 @@
 			gap: 14px;
 		}
 
+		/* These are on the settings page too. */
+		.wide {
+			display: none;
+		}
+
 		.add {
 			padding-inline: 0.8rem;
 		}
@@ -168,6 +188,10 @@
 
 		main {
 			padding-block: 14px 120px;
+		}
+
+		main.review {
+			padding-block: 10px 30px;
 		}
 
 		.skip {
@@ -202,6 +226,11 @@
 			color: var(--text);
 			font-weight: 700;
 			--icon: var(--out);
+		}
+
+		header.review,
+		.bar.review {
+			display: none;
 		}
 	}
 </style>

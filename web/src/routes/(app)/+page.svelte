@@ -3,6 +3,8 @@
 	import { t } from '#lib/i18n/index.ts';
 
 	const quarters = [1, 2, 3, 4].map((number) => t('overview.quarter', { number }));
+
+	let { data } = $props();
 </script>
 
 <svelte:head><title>{t('app.title', { page: t('overview.title') })}</title></svelte:head>
@@ -18,8 +20,8 @@
 	</div>
 	<section>
 		<p class="muted">{t('overview.kept')}</p>
-		<h2>{t('overview.empty')}</h2>
-		<p class="help muted">{t('overview.emptyHelp')}</p>
+		<h2>{data.count ? t('overview.count', { count: data.count }) : t('overview.empty')}</h2>
+		<p class="help muted">{data.count ? t('overview.countHelp') : t('overview.emptyHelp')}</p>
 		<a class="button" href="/add">{t('overview.add')}</a>
 	</section>
 </div>

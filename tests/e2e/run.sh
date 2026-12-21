@@ -1,0 +1,14 @@
+#!/bin/sh
+# Starts a second, empty copy of the stack on port 3100, tests it in a browser, and removes it with its data.
+# Uses the images kwart-api and kwart-web as they are: build them first. Needs: npm ci --prefix tests/e2e
+set -e
+cd "$(dirname "$0")/../.."
+export MSYS_NO_PATHCONV=1 KWART_PORT=3100 KWART_BIND=127.0.0.1 KWART_URL=${KWART_URL:-http://localhost:3100} COMPOSE_PROJECT_NAME=kwart-e2e
+trap 'docker compose --progress quiet down -v' EXIT
+docker compose --progress quiet up -d --wait --no-build
+{
+  cat tests/api/samples.py
+  echo 'import base64, json'
+  echo 'files = dict(pdf=sample_2(), again=sample_2(), eu=sample_3(), xml=sample_6(), photo=sample_7(), credit=sample_5(), dollars=dollars(), blank=blank_photo())'
+  echo 'print(json.dumps(dict(name=OWN_NAME, vat=OWN_VAT, files={k: base64.b64encode(v).decode() for k, v in files.items()})))'
+} | docker run --rm -i --network none kwart-api python - | node tests/e2e/e2e.mjs

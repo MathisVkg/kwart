@@ -16,7 +16,8 @@ ENTRY_TYPES = ("invoice", "credit_note", "receipt")
 VAT_TREATMENTS = ("belgium", "reverse_charge_eu", "outside_eu", "exempt")
 SOURCES = ("xml", "pdf", "photo", "manual")
 FREQUENCIES = ("monthly", "quarterly", "yearly")
-STATUSES = ("ok", "flagged", "missing")
+STATUSES = ("ok", "flagged", "missing", "calculated")
+DRAFT_STATES = ("duplicate", "waiting", "reading", "recognising", "ready", "failed")
 STAGES = ("setup", "code", "full")
 THEMES = ("dark", "light")
 
@@ -57,6 +58,17 @@ class Category(Base):
         Integer, comment="Only a suggestion: to check with the accountant (spec 9).")
 
 
+class Company(Base):
+    """The user's own company. It tells which side of an invoice is theirs."""
+
+    __tablename__ = "company"
+    __table_args__ = (CheckConstraint("id = 1", name="only_one"),)
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False, server_default="1")
+    name: Mapped[str] = mapped_column(Encrypted("company.name"))
+    vat_number: Mapped[str] = mapped_column(Encrypted("company.vat_number"))
+    vat_number_hash: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class Contact(Base):
     __tablename__ = "contacts"
     __table_args__ = (
@@ -64,9 +76,11 @@ class Contact(Base):
         one_of("default_vat_treatment", VAT_TREATMENTS),
         rate("default_deductible_bp"),
         Index("ix_contacts_vat_number_hash", "vat_number_hash", unique=True),
+        Index("ix_contacts_name_hash", "name_hash"),
     )
     id: Mapped[int] = _id()
     name: Mapped[str] = mapped_column(Encrypted("contacts.name"))
+    name_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     vat_number: Mapped[str | None] = mapped_column(Encrypted("contacts.vat_number"))
     vat_number_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
     country: Mapped[str | None] = mapped_column(String(2))
@@ -135,11 +149,17 @@ class EntryLine(Base):
 
 class Draft(Base):
     __tablename__ = "drafts"
-    __table_args__ = (Index("ix_drafts_expires_at", "expires_at"),)
+    __table_args__ = (one_of("state", DRAFT_STATES), one_of("source", SOURCES[:3]), Index("ix_drafts_expires_at", "expires_at"))
     id: Mapped[int] = _id()
     extracted: Mapped[dict] = mapped_column(EncryptedJson("drafts.extracted"))
     flags: Mapped[dict] = mapped_column(EncryptedJson("drafts.flags"))
     file_ref: Mapped[str | None] = mapped_column(Text, comment="Random name in the memory-only folder.")
+    file_name: Mapped[str] = mapped_column(Encrypted("drafts.file_name"))
+    file_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    source: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text)
+    problem: Mapped[str | None] = mapped_column(Text, comment="Why reading failed, as a key of the translations.")
+    pages: Mapped[int] = mapped_column(SmallInteger, server_default="0")
     created_at: Mapped[datetime] = _now()
     expires_at: Mapped[datetime] = _time()
 

@@ -17,6 +17,7 @@
 	--action-text: #10202b;
 	--ask: #ff9d7e;
 	--ask-text: #2b120a;
+	--ask-paper: #ffffff;
 	/* A QR code is dark on light in both themes: some apps can't read the opposite. */
 	--qr-paper: var(--text);
 	--qr-ink: var(--bg);
@@ -40,6 +41,7 @@
 	--action-text: #ffffff;
 	--ask: #ff9d7e;
 	--ask-text: #2b120a;
+	--ask-paper: #ffffff;
 	--qr-paper: var(--bg);
 	--qr-ink: var(--text);
 }

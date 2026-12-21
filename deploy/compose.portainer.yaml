@@ -41,6 +41,12 @@ services:
     <<: *locked
     image: ghcr.io/mathisvkg/kwart-api:${KWART_VERSION:-latest}
     pull_policy: always
+    environment:
+      KWART_LLM: "off"   # documents are read with rules only
+    tmpfs:
+      - /tmp
+      # Documents wait here, in memory only, for 24 hours at most.
+      - /files:size=512m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev
     secrets: [field_key, hash_key, db_password]
     networks: [app, data]
     depends_on:

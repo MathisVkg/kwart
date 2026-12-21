@@ -25,3 +25,17 @@ test('every seeded category has a name', () => {
 	assert.ok(keys.length >= 8);
 	assert.deepEqual(keys.toSorted(), Object.keys(en.categories).toSorted());
 });
+test('everything the API can answer has a text', () => {
+	const source = (file) => readFileSync(new URL(`../../api/kwart/${file}.py`, import.meta.url), 'utf8');
+	const [job, jobs, app, documents] = ['job', 'jobs', 'app', 'documents'].map(source);
+	const values = (text, name) => [...text.match(new RegExp(`${name} = \\{([^}]*)\\}`))[1].matchAll(/: "(\w+)"/g)].map((m) => m[1]);
+	const problems = [job, jobs, app, documents].flatMap((text) =>
+		[...text.matchAll(/(?:Problem|Refused)\("(\w+)"|"?problem"?[:=] ?"(\w+)"/g)].map((m) => m[1] ?? m[2]));
+	const readErrors = values(job, '_READ_ERRORS'), reasons = values(job, '_REASONS');
+	assert.ok(new Set(problems).size > 15 && readErrors.length > 8 && reasons.length > 20);
+	for (const key of [...problems, ...readErrors]) assert.ok(en.problems[key], `problems.${key}`);
+	for (const key of [...reasons, 'line', 'unsure', 'no_vat', 'own_first']) assert.ok(en.reasons[key], `reasons.${key}`);
+	const fields = [...documents.match(/^FIELDS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+	assert.ok(fields.length > 8);
+	for (const field of fields) assert.ok(en.fields[field], `fields.${field}`);
+});

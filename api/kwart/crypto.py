@@ -87,6 +87,10 @@ def invoice_number_hash(number: str) -> bytes:
     return keys().digest("invoice", re.sub(r"\s", "", unicodedata.normalize("NFKC", number)).casefold().encode())
 
 
+def name_hash(plain_name: str) -> bytes:
+    return keys().digest("name", plain_name.encode())
+
+
 def file_hash(content: bytes) -> bytes:
     return keys().digest("file", content)
 

@@ -38,3 +38,47 @@ export function formatQuarter(iso: string): string {
 	const [year, month] = parts(iso);
 	return `Q${Math.ceil(Number(month) / 3)}${NBSP}${year}`;
 }
+
+/** `14 January 2027` */
+export function formatLongDate(iso: string, locale: string): string {
+	parts(iso);
+	return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso));
+}
+
+/** 2100 basis points: `21%` */
+export function formatPercent(bp: number): string {
+	return `${formatHundredths(bp).replace(/,?0+$/, '')}%`;
+}
+
+const formatHundredths = (value: number) => formatAmount(value, { symbol: false });
+
+/** What someone types: `1.234,56`, `1234.56`, `€ 12`. Null when it isn't an amount. */
+export function parseAmount(text: string): number | null {
+	const typed = text.replace(/[\s€]/g, '').replace(MINUS, '-');
+	const match =
+		/^(-?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?$/.exec(typed) ??
+		/^(-?)(\d{1,3}(?:,\d{3})+|\d+)\.(\d{1,2})$/.exec(typed);
+	if (!match) return null;
+	const cents = Number(match[2].replace(/[.,]/g, '') + (match[3] ?? '').padEnd(2, '0'));
+	if (!Number.isSafeInteger(cents)) return null;
+	return match[1] && cents ? -cents : cents;
+}
+
+/** `50` or `8,5`, in basis points. Null when it isn't between 0 and 100. */
+export function parsePercent(text: string): number | null {
+	const bp = parseAmount(text.replace('%', ''));
+	return bp !== null && bp >= 0 && bp <= 10000 ? bp : null;
+}
+
+/** `31/12/2026`, `1.2.26` or `2026-12-31`, as `2026-12-31`. Null when the day doesn't exist. */
+export function parseDate(text: string): string | null {
+	const typed = text.trim();
+	const match = /^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4}|\d{2})$/.exec(typed);
+	const iso = match ? `${match[3].padStart(4, '20')}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}` : typed;
+	try {
+		parts(iso);
+		return iso;
+	} catch {
+		return null;
+	}
+}

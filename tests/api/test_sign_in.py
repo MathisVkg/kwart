@@ -95,7 +95,8 @@ class Tables(DatabaseTest):
     def test_nothing_readable_in_the_raw_rows(self):
         with open_db() as db:
             entry = self.make_entry(db)
-            db.add(Draft(extracted={"party_name": "Droomfabriek NV", "total": 12345}, flags={"total": "flagged"}, expires_at=START))
+            db.add(Draft(extracted={"party_name": "Droomfabriek NV", "total": 12345}, flags={"total": "flagged"}, file_name="droomfabriek.pdf",
+                         file_hash=b"x", source="pdf", state="ready", expires_at=START))
             sign_in.start_setup(db, EMAIL, PASSWORD, START)
             secret = db.scalar(select(User.totp_secret))
             db.commit()

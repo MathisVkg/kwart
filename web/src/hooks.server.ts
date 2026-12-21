@@ -5,6 +5,9 @@ import { savedTheme, saveTheme, sessionToken } from '#lib/server/cookies.ts';
 import { language } from '#lib/i18n/index.ts';
 import type { Theme } from '#lib/theme.ts';
 
+const SMALL = 512 * 1024;
+const UPLOAD = '/(app)/add/upload';
+
 const HEADERS: Record<string, string> = {
 	'x-content-type-options': 'nosniff',
 	'x-frame-options': 'DENY',
@@ -24,6 +27,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 		if (request.headers.get('origin') !== url.origin || (site && site !== 'same-origin')) {
 			return new Response(null, { status: 403 });
 		}
+		// Only a document may be large. A body that doesn't say its size isn't sent by any browser.
+		const size = request.headers.get('content-length');
+		if (request.headers.has('transfer-encoding') && size === null) return new Response(null, { status: 411 });
+		if (route.id !== UPLOAD && Number(size) > SMALL) return new Response(null, { status: 413 });
 	}
 
 	locals.user = null;

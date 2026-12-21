@@ -4,20 +4,23 @@ import ipaddress
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated, Literal
+from urllib.parse import unquote
 
 import segno
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session as Db
 
 from . import credentials as cred
-from . import sign_in
+from . import documents, files, sign_in
 from .crypto import keys
 from .db import open_db
-from .models import User
+from .extraction.readers import MAX_BYTES
+from .models import Entry, User
 
 
 @asynccontextmanager
@@ -33,6 +36,11 @@ app = FastAPI(title="Kwart", docs_url=None, redoc_url=None, openapi_url=None, li
 def _invalid(_: Request, __: RequestValidationError):
     """The default answer repeats what was sent, which can be a password."""
     return JSONResponse({"detail": "invalid"}, 422)
+
+
+@app.exception_handler(documents.Problem)
+def _problem(_: Request, problem: documents.Problem):
+    return JSONResponse({"problem": problem.key, **problem.more}, problem.status)
 
 
 def database():
@@ -161,3 +169,94 @@ def me(user: SignedIn):
 def my_theme(body: Theme, db: Database, _: SignedIn):
     sign_in.set_theme(db, body.theme)
     db.commit()
+
+
+# --- Documents (spec 3) ------------------------------------------------------
+
+class CompanySettings(BaseModel):
+    name: str = Field(max_length=200)
+    vat_number: str = Field(max_length=40)
+
+
+@app.get("/company")
+def company(db: Database, _: SignedIn):
+    return documents.company(db)
+
+
+@app.put("/company", status_code=204)
+def set_company(body: CompanySettings, db: Database, _: SignedIn, ip: ClientIp):
+    documents.set_company(db, body.name, body.vat_number, ip)
+    db.commit()
+
+
+@app.get("/drafts")
+def drafts(db: Database, _: SignedIn):
+    return documents.waiting_list(db, now())
+
+
+@app.post("/drafts", status_code=201)
+async def upload(request: Request, db: Database, _: SignedIn, x_file_name: Annotated[str, Header(max_length=2000)] = ""):
+    """The body is the file itself. It goes straight to the memory-only folder, and never past 20 MB."""
+    if await run_in_threadpool(documents.company, db) is None:
+        raise documents.Problem("company", 409)
+    await run_in_threadpool(db.rollback)   # no open transaction while the file arrives
+    ref, size = files.new_ref(), 0
+    try:
+        with files.path(ref).open("xb") as file:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    raise documents.Problem("size", 413)
+                file.write(chunk)
+        if not size:
+            raise documents.Problem("type")
+    except OSError:
+        files.erase(ref)
+        raise documents.Problem("full", 409) from None
+    except BaseException:
+        files.erase(ref)
+        raise
+    return {"id": await run_in_threadpool(documents.receive, db, ref, unquote(x_file_name), now())}
+
+
+@app.get("/drafts/{number}")
+def draft(number: int, db: Database, _: SignedIn):
+    return documents.review(db, number, now())
+
+
+@app.get("/drafts/{number}/pages/{page}")
+def draft_page(number: int, page: int, db: Database, _: SignedIn):
+    image = documents.page_image(db, number, page, now())
+    if not image:
+        raise HTTPException(404)
+    return Response(image, media_type="image/jpeg")
+
+
+@app.post("/drafts/{number}/read", status_code=204)
+def read_draft(number: int, db: Database, _: SignedIn):
+    documents.read_anyway(db, number, now())
+
+
+@app.post("/drafts/{number}/save", status_code=201)
+def save_draft(number: int, body: documents.NewEntry, db: Database, _: SignedIn, ip: ClientIp):
+    return {"id": documents.save(db, number, body, ip, now())}
+
+
+@app.delete("/drafts/{number}", status_code=204)
+def discard_draft(number: int, db: Database, _: SignedIn, ip: ClientIp):
+    documents.discard(db, number, ip, now())
+
+
+@app.get("/entries")
+def entries(db: Database, _: SignedIn):
+    return {"count": db.scalar(select(func.count(Entry.id)).where(Entry.deleted_at.is_(None)))}
+
+
+@app.get("/entries/{number}")
+def entry(number: int, db: Database, _: SignedIn):
+    return documents.show_entry(db, number)
+
+
+@app.get("/quality")
+def quality(db: Database, _: SignedIn):
+    return documents.quality(db)
