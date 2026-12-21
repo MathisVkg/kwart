@@ -1,0 +1,24 @@
+{
+	"name": "kwart-web",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-node": "6.0.7",
+		"@sveltejs/kit": "3.5.3",
+		"@sveltejs/vite-plugin-svelte": "7.3.3",
+		"@types/node": "24.19.4",
+		"svelte": "5.63.0",
+		"svelte-check": "4.8.1",
+		"typescript": "6.0.3",
+		"vite": "8.4.5"
+	},
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	}
+}

@@ -1,0 +1,146 @@
+@import './tokens.css';
+
+@font-face {
+	font-family: Archivo;
+	font-weight: 100 900;
+	font-stretch: 62% 125%;
+	font-display: swap;
+	src: url('./fonts/archivo-latin-ext-standard-normal.woff2') format('woff2');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+		U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+	font-family: Archivo;
+	font-weight: 100 900;
+	font-stretch: 62% 125%;
+	font-display: swap;
+	src: url('./fonts/archivo-latin-standard-normal.woff2') format('woff2');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+		U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	min-height: 100dvh;
+	background: var(--bg);
+	color: var(--text);
+	font: 400 1rem/1.4 Archivo, system-ui, sans-serif;
+	letter-spacing: -0.01em;
+	-webkit-text-size-adjust: 100%;
+}
+
+h1,
+h2,
+p,
+ul,
+ol {
+	margin: 0;
+	padding: 0;
+}
+
+h1 {
+	font-size: clamp(2.1rem, 1.6rem + 2vw, 2.85rem);
+	font-weight: 800;
+	font-stretch: 112%;
+	line-height: 1.1;
+	letter-spacing: -0.045em;
+	text-wrap: balance;
+}
+
+h2 {
+	font-size: 1.3rem;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+a {
+	color: inherit;
+}
+
+button,
+input,
+select {
+	font: inherit;
+	letter-spacing: inherit;
+	color: inherit;
+}
+
+:focus-visible {
+	outline: 3px solid var(--in-text);
+	outline-offset: 3px;
+	border-radius: 6px;
+}
+
+.muted {
+	color: var(--text-muted);
+}
+
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 46px;
+	padding: 0.6rem 1.25rem;
+	border: 1px solid var(--action);
+	border-radius: 10px;
+	background: var(--action);
+	color: var(--action-text);
+	font-weight: 700;
+	text-align: center;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.button:focus-visible {
+	border-radius: 10px;
+}
+
+/* Looks like a link, but sends a form. */
+.link {
+	padding: 0.65rem 0;
+	border: 0;
+	background: none;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (forced-colors: none) {
+	::selection {
+		background: var(--action);
+		color: var(--action-text);
+	}
+}
+
+/* The forms outside the app: one thing under the other. */
+.steps {
+	display: grid;
+	gap: 1.4rem;
+}
+
+.steps > .button {
+	min-height: 53px;
+}
+
+/* A page of the app: its title, then its content. */
+.page {
+	display: grid;
+	gap: 1.1rem;
+}

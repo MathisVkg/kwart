@@ -1,0 +1,11 @@
+<script lang="ts">
+	import Empty from '#lib/components/Empty.svelte';
+	import { t } from '#lib/i18n/index.ts';
+</script>
+
+<svelte:head><title>{t('app.title', { page: t('entries.title') })}</title></svelte:head>
+
+<div class="page">
+	<h1>{t('entries.title')}</h1>
+	<Empty title={t('entries.empty')} help={t('entries.emptyHelp')} add={t('entries.add')} />
+</div>

@@ -1,0 +1,45 @@
+/* The colours of spec 7.2, and the only place in the app with colour values. */
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--bg: #241629;
+	--panel: #35223b;
+	--line: #4b3552;
+	--line-strong: #8d6a98;
+	--text: #f8eef9;
+	--text-muted: #dcc9e0;
+	--in: #9bd8ff;
+	--in-text: #9bd8ff;
+	--out: #ff9d7e;
+	--out-text: #ffb59c;
+	--track: #432d4a;
+	--track-rest: #6b4a75;
+	--action: #9bd8ff;
+	--action-text: #10202b;
+	--ask: #ff9d7e;
+	--ask-text: #2b120a;
+	/* A QR code is dark on light in both themes: some apps can't read the opposite. */
+	--qr-paper: var(--text);
+	--qr-ink: var(--bg);
+}
+
+:root[data-theme='light'] {
+	color-scheme: light;
+	--bg: #ffffff;
+	--panel: #f6eef8;
+	--line: #e2d4e6;
+	--line-strong: #927a99;
+	--text: #2a1730;
+	--text-muted: #65496d;
+	--in: #58b4ea;
+	--in-text: #0b5f94;
+	--out: #ff8d69;
+	--out-text: #ad3a16;
+	--track: #ebdff0;
+	--track-rest: #cdb4d5;
+	--action: #0b5f94;
+	--action-text: #ffffff;
+	--ask: #ff9d7e;
+	--ask-text: #2b120a;
+	--qr-paper: var(--bg);
+	--qr-ink: var(--text);
+}

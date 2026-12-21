@@ -14,6 +14,8 @@ def fold(text: str) -> str:
 
 
 def _fold_char(char: str) -> str:
+    if char == "\u2116":   # the numero sign, as in "№ de facture"
+        return "n"
     base = unicodedata.normalize("NFKD", char)[0].lower()
     return base if len(base) == 1 else char
 

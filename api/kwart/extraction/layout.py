@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from statistics import median
 
 from .types import Cell, Line, Word
@@ -41,5 +42,10 @@ def _line(row: list[Word]) -> Line:
     return Line(tuple(cells))
 
 
+# Some till systems space out the characters of an amount: "1 2 . 5 0".
+_SPACED_AMOUNT = re.compile(r"(?<!\S)\d(?: \d)* [.,] \d \d(?!\S)")
+
+
 def _cell(run: list[Word]) -> Cell:
-    return Cell(clean(" ".join(w.text for w in run)), run[0].x0, run[-1].x1)
+    text = _SPACED_AMOUNT.sub(lambda m: m[0].replace(" ", ""), clean(" ".join(w.text for w in run)))
+    return Cell(text, run[0].x0, run[-1].x1)

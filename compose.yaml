@@ -1,9 +1,94 @@
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-locked: &locked
+  restart: unless-stopped
+  logging: *logging
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
-  extraction:
-    build:
+  web:
+    <<: *locked
+    build: ./web
+    image: kwart-web
+    environment:
+      ORIGIN: ${KWART_URL:-http://localhost:3000}
+      KWART_API_URL: http://api:8000
+      KWART_PROXY: ${KWART_PROXY:-}
+    ports:
+      # The only published port. The browser never reaches api or db.
+      - "${KWART_BIND:-127.0.0.1}:${KWART_PORT:-3000}:3000"
+    networks: [outside, app]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 1s
+
+  api:
+    <<: *locked
+    build: &api-build
       context: .
       dockerfile: api/Dockerfile
-    image: kwart-extraction
+    image: kwart-api
+    secrets: [field_key, hash_key, db_password]
+    networks: [app, data]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_USER: kwart
+      POSTGRES_DB: kwart
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - ${KWART_DB_DIR:-db}:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kwart", "-d", "kwart"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  # Creates the secrets, once: docker compose run --rm keys
+  keys:
+    build: *api-build
+    image: kwart-api
+    user: "0"
+    profiles: ["tools"]
+    network_mode: none
+    command: ["python", "-m", "tools.keys", "generate", "/secrets"]
+    volumes:
+      - ${KWART_SECRETS_DIR:-./local/secrets}:/secrets
+
+  # The extraction test of task 00: docker compose run --rm extraction <command>
+  extraction:
+    build: *api-build
+    image: kwart-api
+    entrypoint: ["python", "-m", "tools.extraction_test"]
+    user: "0"
     profiles: ["tools"]
     env_file:
       - path: .env
@@ -14,3 +99,16 @@ services:
       - /tmp
     cpus: 4
     mem_limit: 2g
+
+networks:
+  outside:
+  app: { internal: true }
+  data: { internal: true }
+
+volumes:
+  db:
+
+secrets:
+  field_key: { file: "${KWART_SECRETS_DIR:-./local/secrets}/field_key" }
+  hash_key: { file: "${KWART_SECRETS_DIR:-./local/secrets}/hash_key" }
+  db_password: { file: "${KWART_SECRETS_DIR:-./local/secrets}/db_password" }

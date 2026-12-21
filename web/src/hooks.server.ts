@@ -1,0 +1,49 @@
+import { redirect } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { api } from '#lib/server/api.ts';
+import { savedTheme, saveTheme, sessionToken } from '#lib/server/cookies.ts';
+import { language } from '#lib/i18n/index.ts';
+import type { Theme } from '#lib/theme.ts';
+
+const HEADERS: Record<string, string> = {
+	'x-content-type-options': 'nosniff',
+	'x-frame-options': 'DENY',
+	'referrer-policy': 'same-origin',
+	'cross-origin-opener-policy': 'same-origin',
+	'cross-origin-resource-policy': 'same-origin',
+	'permissions-policy': 'geolocation=(), microphone=(), payment=(), usb=()',
+	'cache-control': 'no-store'
+};
+
+export const handle: Handle = async ({ event, resolve }) => {
+	const { request, url, cookies, locals, route } = event;
+
+	// Another site can't act here with the user's cookies, whatever the type of request.
+	if (request.method !== 'GET' && request.method !== 'HEAD') {
+		const site = request.headers.get('sec-fetch-site');
+		if (request.headers.get('origin') !== url.origin || (site && site !== 'same-origin')) {
+			return new Response(null, { status: 403 });
+		}
+	}
+
+	locals.user = null;
+	locals.theme = savedTheme(cookies);
+	const token = sessionToken(cookies);
+	if (token && route.id !== '/health') {
+		const me = await api<{ email: string; theme: Theme }>(event, 'GET', '/me', { token });
+		if (me.ok) {
+			locals.user = me.data;
+			if (locals.theme !== me.data.theme) saveTheme(cookies, me.data.theme);
+			locals.theme = me.data.theme;
+		}
+	}
+	if (route.id?.startsWith('/(app)') && !locals.user) redirect(303, '/sign-in');
+
+	const response = await resolve(event, {
+		transformPageChunk: ({ html }) => html.replace('%kwart.lang%', language).replace('%kwart.theme%', locals.theme),
+		preload: ({ type, path }) => type === 'js' || type === 'css' || (type === 'font' && path.includes('archivo-latin-standard'))
+	});
+	for (const [name, value] of Object.entries(HEADERS)) response.headers.set(name, value);
+	if (url.protocol === 'https:') response.headers.set('strict-transport-security', 'max-age=31536000');
+	return response;
+};

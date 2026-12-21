@@ -7,7 +7,8 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from xml.parsers import expat
 
-from .parse import due_from_term, find_term, normalise_vat, vat_country
+from .parse import due_from_term, find_dates, find_term, fold, normalise_vat, vat_country
+from .rules import _DUE, _PAID, is_own_vat
 from .types import Context, Extraction, Field, ReadError, VatLine
 
 
@@ -63,6 +64,31 @@ def _vat(party: ET.Element | None) -> str | None:
     return None
 
 
+_CARD_CASH_DEBIT = {"10", "48", "49", "54", "55", "59"}   # UNCL 4461: cash, card, direct debit
+
+
+def _due_date(root: ET.Element, issued: date | None, out: Extraction) -> None:
+    """A printed due date anywhere it may stand, then a term, then payment by card, cash or direct debit."""
+    for path in ("DueDate", "PaymentMeans/PaymentDueDate", "PaymentTerms/PaymentDueDate", "PaymentTerms/SettlementPeriod/EndDate"):
+        for element in root.findall(path):
+            if (due := _iso(_text(element, "."))):
+                out["due_date"] = Field(due)
+                return
+    payment = [e for part in ("PaymentMeans", "PaymentTerms") for p in root.findall(part) for e in p.iter()]
+    notes = " ".join(" ".join((e.text or "").split()) for e in [*(e for e in root.iter() if e.tag == "Note"), *payment])
+    mandate = any(e.tag == "PaymentMandate" for e in payment)   # a direct debit mandate
+    for found in find_dates(notes, month_first=False):
+        if _DUE.search(fold(notes[max(0, found.start - 60):found.start])):
+            out["due_date"] = Field(found.value)
+            return
+    if not issued:
+        return
+    if (term := find_term(notes)):
+        out["due_date"] = Field(due_from_term(issued, term[0], term[1]), term[2], ["calculated"])
+    elif mandate or {_text(e, ".") for e in root.findall("PaymentMeans/PaymentMeansCode")} & _CARD_CASH_DEBIT or _PAID.search(fold(notes)):
+        out["due_date"] = Field(issued, "", ["calculated"])
+
+
 def extract_ubl(data: bytes, ctx: Context) -> Extraction:
     root = _parse(data)
     out = Extraction()
@@ -72,10 +98,10 @@ def extract_ubl(data: bytes, ctx: Context) -> Extraction:
 
     supplier = root.find("AccountingSupplierParty/Party")
     customer = root.find("AccountingCustomerParty/Party")
-    own = normalise_vat(ctx.own.vat)
-    party = customer if own and _vat(supplier) == own else supplier
+    party = customer if _vat(supplier) and is_own_vat(_vat(supplier), ctx) else supplier
     vat = _vat(party)
-    put("party_name", _text(party, "PartyLegalEntity/RegistrationName", "PartyName/Name"))
+    # The trade name first: it is the name printed on the invoice. The registered name is the fallback.
+    put("party_name", _text(party, "PartyName/Name", "PartyLegalEntity/RegistrationName"))
     put("vat_number", vat)
     put("country", _text(party, "PostalAddress/Country/IdentificationCode") or (vat_country(vat) if vat else None))
 
@@ -86,11 +112,7 @@ def extract_ubl(data: bytes, ctx: Context) -> Extraction:
     put("invoice_date", issued)
     put("currency", _text(root, "DocumentCurrencyCode"))
 
-    put("due_date", _iso(_text(root, "DueDate", "PaymentMeans/PaymentDueDate")))
-    terms = _text(root, "PaymentTerms/Note")
-    if out["due_date"].value is None and issued and terms and (term := find_term(terms)):
-        put("due_date", due_from_term(issued, term[0], term[1]), term[2])
-        out["due_date"].flag("calculated")
+    _due_date(root, issued, out)
 
     total = _scaled(_text(root, "LegalMonetaryTotal/TaxInclusiveAmount"))
     sign = -1 if credit and (total or 0) < 0 else 1   # credit notes are read as positive amounts

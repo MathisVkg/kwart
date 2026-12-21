@@ -6,6 +6,7 @@ values, so the model never calculates or converts anything.
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import re
@@ -16,8 +17,8 @@ from dataclasses import dataclass, replace
 
 from .parse import find_dates, find_money, find_vat, fold, to_rate, vat_country
 from .rules import (
-    extract_rules, is_own_name, labelled_totals, month_first, named_countries, other_vat_numbers,
-    plain_name, printed_amounts, put_amounts, vat_mentioned,
+    choose_name, extract_rules, is_own_name, labelled_numbers, labelled_totals, month_first, name_confirmed,
+    named_countries, other_vat_numbers, own_block, plain_name, printed_amounts, put_amounts, vat_line_of, vat_mentioned,
 )
 from .types import Context, Document, Extraction, Field, VatLine
 from .validate import line_ok, sums_to
@@ -67,6 +68,11 @@ class TooLong(ModelError):
     pass
 
 
+_INVALID, _TOO_LONG = "two invalid answers", "document exceeds the context size"
+_SLOW = "no answer within the time limit"
+FINAL_ERRORS = {_INVALID, _TOO_LONG, _SLOW}   # kept in the cache: a plain score asks again anyway
+
+
 @dataclass(frozen=True)
 class ModelSettings:
     url: str
@@ -74,7 +80,7 @@ class ModelSettings:
     context: int = 8192
     threads: int = 4
     max_answer: int = 600
-    timeout: int = 300
+    timeout: int = 90   # in all, retry included. After it, the review opens with what the rules found
     think: bool = False
 
     @property
@@ -99,25 +105,40 @@ def system_prompt(ctx: Context) -> str:
             "if it issued the document, return the customer's name, VAT number and country instead.")
 
 
-def ask(doc: Document, ctx: Context, settings: ModelSettings) -> tuple[dict | None, ModelRun]:
-    """The checked answer, or None. One retry if the answer is invalid."""
-    run = ModelRun()
+def _messages(doc: Document, ctx: Context) -> list[dict]:
     text = re.sub(r"</?document>", "", doc.text, flags=re.I)
-    messages = [
+    return [
         {"role": "system", "content": system_prompt(ctx)},
         {"role": "user", "content": f"<document>\n{text}\n</document>"},
     ]
+
+
+def fingerprint(doc: Document, ctx: Context, settings: ModelSettings) -> str:
+    """Changes when the document, the prompt, the model or its settings change."""
+    request = json.dumps(_request(_messages(doc, ctx), settings), sort_keys=True)
+    return hashlib.sha256(request.encode()).hexdigest()
+
+
+def ask(doc: Document, ctx: Context, settings: ModelSettings) -> tuple[dict | None, ModelRun]:
+    """The checked answer, or None. One retry if the answer is invalid."""
+    run = ModelRun()
+    messages = _messages(doc, ctx)
     started = time.monotonic()
     try:
         for run.attempts in (1, 2):
-            reply = _post(messages, settings, run)
+            left = settings.timeout - (time.monotonic() - started)
+            if left < 1:
+                raise TimeoutError
+            reply = _post(messages, settings, run, left)
             answer = None if reply.get("done_reason") == "length" else parse_answer(reply["message"]["content"])
             if answer is not None:
                 return answer, run
             messages = messages[:2] + [{"role": "user", "content": "Return only the JSON object, short and complete."}]
-        run.error = "two invalid answers"
+        run.error = _INVALID
     except TooLong:
-        run.error = "document exceeds the context size"
+        run.error = _TOO_LONG
+    except TimeoutError:
+        run.error = _SLOW
     except ModelError as error:
         run.error = str(error)
     finally:
@@ -125,8 +146,8 @@ def ask(doc: Document, ctx: Context, settings: ModelSettings) -> tuple[dict | No
     return None, run
 
 
-def _post(messages: list[dict], settings: ModelSettings, run: ModelRun) -> dict:
-    body = {
+def _request(messages: list[dict], settings: ModelSettings) -> dict:
+    return {
         "model": settings.name, "messages": messages, "stream": False, "format": SCHEMA,
         "think": settings.think, "keep_alive": "5m",
         "truncate": False, "shift": False,   # refuse a long document, never cut it
@@ -135,10 +156,13 @@ def _post(messages: list[dict], settings: ModelSettings, run: ModelRun) -> dict:
             "num_predict": settings.max_answer, "num_thread": settings.threads,
         },
     }
+
+
+def _post(messages: list[dict], settings: ModelSettings, run: ModelRun, seconds: float) -> dict:
     request = urllib.request.Request(
-        settings.base + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        settings.base + "/api/chat", json.dumps(_request(messages, settings)).encode(), {"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=settings.timeout) as response:
+        with urllib.request.urlopen(request, timeout=seconds) as response:
             reply = json.loads(response.read())
         reply["message"]["content"]
     except urllib.error.HTTPError as error:
@@ -146,7 +170,11 @@ def _post(messages: list[dict], settings: ModelSettings, run: ModelRun) -> dict:
         if "context" in detail and error.code == 400:
             raise TooLong from None
         raise ModelError(f"Ollama answered HTTP {error.code}") from None
-    except (OSError, http.client.HTTPException):
+    except TimeoutError:
+        raise
+    except (OSError, http.client.HTTPException) as error:
+        if "timed out" in str(error):
+            raise TimeoutError from None
         raise ModelError("Ollama cannot be reached or took too long") from None
     except (ValueError, KeyError, TypeError):
         raise ModelError("Ollama sent an unexpected reply") from None
@@ -200,8 +228,18 @@ def combine(doc: Document, ctx: Context, answer: dict | None) -> Extraction:
 
 def _party(doc: Document, ctx: Context, answer: dict, rules: Extraction, out: Extraction) -> None:
     name = " ".join(answer["name"].split())
-    if plain_name(name) and doc.contains(name) and not is_own_name(name, ctx):
+    skip = own_block(doc, ctx)
+    own_cells = [plain_name(doc.lines[i].cells[j].text) for i, j in skip]
+    in_own_block = any(re.search(rf"(?<!\w){re.escape(plain_name(name))}(?!\w)", cell) for cell in own_cells if plain_name(name))
+    if plain_name(name) and doc.contains(name) and not is_own_name(name, ctx) and not in_own_block:
+        chosen = rules["party_name"]
+        vat = out["vat_number"].value
+        agree = chosen.value and plain_name(chosen.value) == plain_name(name)
+        if chosen.status == "ok" and not agree:
+            return   # the rules confirmed another name with a second sign: it stays
         out["party_name"] = Field(name, name)
+        if not (agree or name_confirmed(doc, name, vat_line_of(doc, vat) if vat else None, skip)):
+            out["party_name"].flag("no second sign for this name")
 
     numbers = other_vat_numbers(doc, ctx)
     read = [f.value for f in find_vat(answer["vat_number"])] or [f.value for f in find_vat("BE " + answer["vat_number"])]
@@ -225,9 +263,14 @@ def _type_and_number(doc: Document, answer: dict, rules: Extraction, out: Extrac
     number = answer["number"].strip()
     if any(c.isdigit() for c in number) and doc.contains(number) and not find_dates(number):
         found = rules["invoice_number"]
+        if found.status == "ok" and re.sub(r"\W", "", fold(found.value)) != re.sub(r"\W", "", fold(number)):
+            return   # the number next to an invoice label stays
         out["invoice_number"] = Field(number, number)
+        plain = re.sub(r"\W", "", fold(number))
         if found.value and not found.reasons and fold(found.value) not in fold(number).replace(" ", ""):
             out["invoice_number"].flag("the model and the rules disagree")
+        elif not any(re.sub(r"\W", "", fold(v)) == plain for v in labelled_numbers(doc)):
+            out["invoice_number"].flag("no label next to this number")
 
 
 def _dates(doc: Document, answer: dict, rules: Extraction, out: Extraction) -> None:

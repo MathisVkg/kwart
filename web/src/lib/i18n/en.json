@@ -1,0 +1,133 @@
+{
+	"app": {
+		"name": "Kwart",
+		"logo": "kwart",
+		"title": "{page} · Kwart"
+	},
+	"nav": {
+		"main": "Main",
+		"skip": "Skip to content",
+		"home": "Kwart, overview",
+		"overview": "Overview",
+		"entries": "Entries",
+		"vat": "VAT",
+		"recurring": "Recurring",
+		"add": "Add",
+		"addDocument": "Add a document",
+		"signOut": "Sign out"
+	},
+	"theme": {
+		"light": "Light theme",
+		"dark": "Dark theme"
+	},
+	"time": {
+		"seconds": "{count} seconds",
+		"minutes": "{count} minutes"
+	},
+	"signIn": {
+		"title": "Sign in",
+		"email": "Email",
+		"emailExample": "you@company.be",
+		"password": "Password",
+		"continue": "Continue",
+		"next": "Next, you'll enter a code from your authenticator app.",
+		"language": "Language",
+		"wrong": "That email and password don't match.",
+		"wait": "Too many attempts. Try again in {time}.",
+		"expired": "That took too long. Sign in again."
+	},
+	"code": {
+		"title": "Enter your code",
+		"code": "6-digit code",
+		"help": "Open your authenticator app and type the code for Kwart.",
+		"recovery": "Recovery code",
+		"recoveryHelp": "Each recovery code works once.",
+		"useRecovery": "Use a recovery code",
+		"useApp": "Use the authenticator app",
+		"submit": "Sign in",
+		"back": "Start again",
+		"wrong": "That code isn't right, or it was already used."
+	},
+	"setup": {
+		"title": "Create your account",
+		"intro": "Kwart has one account. This page disappears once it exists.",
+		"passwordHelp": "At least 12 characters. A few random words work well.",
+		"repeat": "Repeat the password",
+		"continue": "Continue",
+		"email": "Type a full email address.",
+		"length": "The password needs 12 to 200 characters.",
+		"mismatch": "The two passwords are different.",
+		"expired": "That took too long. Start again."
+	},
+	"authenticator": {
+		"title": "Add your phone",
+		"scan": "Scan this with your authenticator app.",
+		"qr": "QR code for your authenticator app",
+		"manual": "Can't scan it? Type this key in the app:",
+		"code": "Then type the 6-digit code it shows",
+		"submit": "Finish",
+		"wrong": "That code isn't right. Check that your phone's clock is set automatically."
+	},
+	"recovery": {
+		"title": "Keep these codes",
+		"intro": "If you lose your phone, each code signs you in once. You won't see them again, so save them in your password manager now.",
+		"list": "Recovery codes",
+		"done": "I've saved them"
+	},
+	"overview": {
+		"title": "Overview",
+		"quarter": "Q{number}",
+		"ring": "VAT estimate",
+		"ringEmpty": "No VAT yet",
+		"kept": "Kept this quarter, after VAT",
+		"empty": "No entries yet",
+		"emptyHelp": "Add your first invoice or receipt. What came in, what went out and the VAT to set aside will show here.",
+		"add": "Add a document"
+	},
+	"entries": {
+		"title": "Entries",
+		"empty": "No entries yet",
+		"emptyHelp": "Every invoice and receipt you save is listed here, by month.",
+		"add": "Add a document"
+	},
+	"add": {
+		"title": "Add a document",
+		"notReady": "Uploading comes next",
+		"notReadyHelp": "PDF, Peppol XML and photos, up to 20 MB each, will go here.",
+		"waiting": "Waiting for you",
+		"empty": "No documents waiting.",
+		"privacy": "Kwart doesn't keep your documents",
+		"privacyHelp": "Each file is erased when you save its entry, or after 24 hours. Keep the originals in your own archive."
+	},
+	"vat": {
+		"title": "VAT",
+		"empty": "No VAT to show yet",
+		"emptyHelp": "Once you have entries, each quarter's estimate is explained here, line by line.",
+		"add": "Add a document"
+	},
+	"recurring": {
+		"title": "Recurring",
+		"empty": "Nothing recurring yet",
+		"emptyHelp": "Rent, insurance, subscriptions: what comes back every month or quarter will be listed here with its next date.",
+		"add": "Add a document"
+	},
+	"errors": {
+		"title": "Something went wrong",
+		"notFound": "This page doesn't exist.",
+		"unavailable": "Kwart is starting or can't reach its data. Try again in a moment.",
+		"other": "Try again. If it keeps happening, look at the logs on the NAS.",
+		"back": "Go to the overview"
+	},
+	"categories": {
+		"software": "Software",
+		"hardware": "Hardware",
+		"car_fuel": "Car and fuel",
+		"phone_internet": "Phone and internet",
+		"accountant": "Accountant",
+		"insurance": "Insurance",
+		"consulting": "Consulting",
+		"restaurants": "Restaurants",
+		"taxes_contributions": "Taxes and social contributions",
+		"other": "Other"
+	}
+}
