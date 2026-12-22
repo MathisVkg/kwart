@@ -10,10 +10,11 @@ import { entries } from './entries.mjs';
 import { https } from './https.mjs';
 import { overview, reminders } from './overview.mjs';
 import { settings } from './settings.mjs';
+import { direction, vat } from './vat.mjs';
 
 // BASE is the address in the browser, HERE where it really is: a browser treats localhost more kindly than other addresses.
 const HERE = process.env.HERE ?? `http://localhost:${process.env.KWART_PORT ?? 3100}`;
-const parts = (process.env.PARTS ?? 'pages,documents,entries,settings,overview,reminders').split(',');
+const parts = (process.env.PARTS ?? 'pages,documents,entries,settings,overview,reminders,vat,direction').split(',');
 const BASE = process.env.KWART_URL ?? HERE, SECURE = BASE.startsWith('https:'), COOKIE = SECURE ? '__Host-kwart' : 'kwart';
 const EMAIL = 'someone@example.test', PASSWORD = 'four invented words here';
 const samples = JSON.parse(await text(process.stdin));
@@ -168,6 +169,8 @@ try {
 	if (parts.includes('settings')) await settings({ page, base: BASE, shot, fits, done });
 	if (parts.includes('overview')) await overview({ page, base: BASE, shot, fits, done });
 	if (parts.includes('reminders')) await reminders({ page, base: BASE, shot, fits, done });
+	if (parts.includes('direction')) await direction({ page, base: BASE, samples, shot, fits, done });
+	if (parts.includes('vat')) await vat({ page, base: BASE, shot, fits, done });
 	if (parts.includes('entries')) await entries({ page, base: BASE, samples, shot, fits, done });
 
 	// Signing out and in again

@@ -10,14 +10,16 @@
 	 */
 	interface Props {
 		review: Review;
+		/** Where each field is printed, for the side that was chosen. */
+		places: Partial<Record<FieldName, Place | null>>;
 		mark: FieldName | null;
 		start?: Place | null;
 		onfull?: () => void;
 		onclose?: () => void;
 	}
-	let { review, mark, start = null, onfull, onclose }: Props = $props();
+	let { review, places, mark, start = null, onfull, onclose }: Props = $props();
 
-	const place = $derived(mark && review.places[mark]);
+	const place = $derived(mark && places[mark]);
 	const amount = (cents: number) => formatAmount(cents, { symbol: false });
 	const value = (name: FieldName) => review.fields[name].value;
 	const facts = $derived(

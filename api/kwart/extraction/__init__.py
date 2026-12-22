@@ -23,8 +23,9 @@ __all__ = [
 ]
 
 
-def extract(doc: Document, ctx: Context) -> Extraction:
-    raw = extract_ubl(doc.xml, ctx) if doc.kind == "xml" else extract_rules(doc, ctx)
+def extract(doc: Document, ctx: Context, side: str | None = None) -> Extraction:
+    """With a side, "in" or "out", the other company is read as if that were the direction."""
+    raw = extract_ubl(doc.xml, ctx, side) if doc.kind == "xml" else extract_rules(doc, ctx, side)
     return validate(raw, doc, ctx)
 
 

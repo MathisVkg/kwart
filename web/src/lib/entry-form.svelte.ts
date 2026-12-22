@@ -268,6 +268,15 @@ export class EntryForm {
 		this.#resetDeductible();
 	}
 
+	/** The document was sent instead of received, or the other way round: what is proposed changes with it. */
+	chooseBase(base: Base, categoryToo: boolean) {
+		this.base = base;
+		if (categoryToo) this.category = base.category ?? '';
+		if (!this.treatmentChosen) this.#treat(base.vat_treatment);
+		this.#adjustRates(false);
+		this.#resetDeductible();
+	}
+
 	chooseContact(contact: Contact) {
 		this.name = contact.name;
 		this.vatNumber = contact.vat_number ?? '';

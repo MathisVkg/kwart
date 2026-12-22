@@ -16,12 +16,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session as Db
 
 from . import credentials as cred
-from . import documents, entries, files, overview, sign_in
+from . import documents, entries, files, overview, sign_in, vat
 from .backup import status as backups
 from .crypto import keys
 from .db import open_db
 from .extraction.readers import MAX_BYTES
-from .models import User
+from .models import VAT_HINTS, User
 
 
 @asynccontextmanager
@@ -325,6 +325,21 @@ def the_overview(db: Database, _: SignedIn, quarter: QuarterKey | None = None):
 @app.post("/overview/vat-return", status_code=204)
 def vat_return_done(body: DoneQuarter, db: Database, _: SignedIn, ip: ClientIp):
     overview.vat_return_done(db, body.quarter, ip, now())
+
+
+class LooksRight(BaseModel):
+    entry: int = Field(strict=True, ge=1)
+    hint: Literal[VAT_HINTS]
+
+
+@app.get("/vat")
+def vat_page(db: Database, _: SignedIn, quarter: QuarterKey | None = None):
+    return vat.vat_page(db, quarter, now())
+
+
+@app.post("/vat/looks-right", status_code=204)
+def looks_right(body: LooksRight, db: Database, _: SignedIn, ip: ClientIp):
+    vat.looks_right(db, body.entry, body.hint, ip, now())
 
 
 @app.get("/quality")

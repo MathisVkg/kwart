@@ -38,7 +38,7 @@ class DatabaseTest(unittest.TestCase):
     def setUp(self):
         with engine().begin() as c:
             c.execute(text("TRUNCATE audit_log, sessions, recovery_codes, users, extraction_stats, drafts, entry_lines, entries, "
-                           "recurring_rules, contacts"))
+                           "recurring_rules, contacts, vat_hints_seen"))
             c.execute(text("UPDATE sign_in_guard SET failures = 0, last_failure_at = NULL, blocked_until = NULL"))
 
 

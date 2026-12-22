@@ -15,7 +15,7 @@
 
 	let { data, form } = $props();
 	const period = $derived(data.period);
-	const choice = $derived<Choice>({ period: period.key, show: data.show, category: data.category });
+	const choice = $derived<Choice>({ period: period.key, show: data.show, category: data.category, no_vat: data.no_vat });
 
 	const title = ({ unit, key, start }: Period) =>
 		unit === 'all' ? t('entries.all') : unit === 'year' ? key : unit === 'quarter' ? formatQuarter(start!) : formatMonth(start!, locale);
@@ -57,7 +57,7 @@
 		};
 	});
 	const list = $derived(search && found ? found.list : data.list);
-	const narrowed = $derived(!!search || data.show !== 'all' || !!data.category);
+	const narrowed = $derived(!!search || data.show !== 'all' || !!data.category || !!data.no_vat);
 
 	// --- An entry that was just saved or restored
 	const fresh = $derived(data.saved ?? data.restored);
@@ -150,6 +150,9 @@
 			</div>
 			<a class="button by-hand" href={address(choice, {}, '/entries/new')}>{t('entries.byHand')}</a>
 		</div>
+		{#if data.no_vat}
+			<p class="notice only">{t(`entries.noVat.${data.no_vat}`)} <a href={address({ ...choice, no_vat: null })} data-sveltekit-reset="false">{t('entries.noVatOff')}</a></p>
+		{/if}
 		{#if failed}<Problem text={t('entries.searchFailed')} />{/if}
 
 		{#if list.entries.length}
@@ -509,6 +512,12 @@
 		gap: 0 1rem;
 		padding-block: 0.3rem;
 		overflow-wrap: anywhere;
+	}
+
+	.only {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.2rem 1rem;
 	}
 
 	.nothing {

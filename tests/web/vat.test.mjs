@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { share, summary, summaryRows } from '../../web/src/lib/amounts.ts';
+import { formatDayMonth } from '../../web/src/lib/format.ts';
+import { openSections, signedVat, vatAddress, vatWords } from '../../web/src/lib/vat.ts';
 
 const cases = JSON.parse(readFileSync(new URL('../api/vat-cases.json', import.meta.url), 'utf8'));
 /** What the summary panel shows, under the names of the shared cases. */
@@ -36,4 +38,15 @@ test('halves go away from zero, for every amount and rate', () => {
 		assert.equal(share(cents, bp), expected, `${cents} x ${bp}`);
 		assert.equal(share(-cents, bp) + expected, 0, `-${cents} x ${bp}`);
 	}
+});
+test('one sign everywhere, and the words that go with it', () => {
+	const plain = (text) => text.replace(/\u00a0/g, ' ');
+	assert.deepEqual([1445, -152985, 0, 123456789, -123456789].map((cents) => `${plain(signedVat(cents))} ${vatWords(cents)}`), [
+		'+ € 14,45 in your favour', '− € 1.529,85 to pay', '€ 0,00 nothing to pay', '+ € 1.234.567,89 in your favour', '− € 1.234.567,89 to pay']);
+	assert.equal(formatDayMonth('2027-01-25', 'en-GB'), '25 January');
+});
+test('the address of the VAT page keeps what is open', () => {
+	assert.equal(vatAddress(null), '/vat');
+	assert.equal(vatAddress('2026-Q4', ['charged', 'reverse'], 'charged-12'), '/vat?quarter=2026-Q4&open=charged.reverse#charged-12');
+	assert.deepEqual([openSections(null), openSections('deductible.charged.x')], [[], ['charged', 'deductible']]);
 });

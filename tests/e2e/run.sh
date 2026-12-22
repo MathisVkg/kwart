@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts a second, empty copy of the stack on port 3100, tests it in a browser, and removes it with its data.
 # Uses the images kwart-api and kwart-web as they are: build them first. Needs: npm ci --prefix tests/e2e
-# KWART_PORT=3101 PARTS=entries runs one part (pages, documents, entries, settings, overview or reminders) beside another one.
+# KWART_PORT=3101 PARTS=entries runs one part (pages, documents, entries, settings, overview, reminders, vat or direction) beside another one.
 # HTTPS=1 puts a real reverse proxy with a test certificate in front, on the port after it. PARTS=https is enough then.
 set -e
 cd "$(dirname "$0")/../.."
@@ -48,7 +48,8 @@ fi
   cat <<'PYTHON'
 import base64, json
 files = dict(pdf=sample_2(), again=sample_2(), eu=sample_3(), xml=sample_6(), photo=sample_7(), credit=sample_5(), dollars=dollars(), blank=blank_photo(),
-  one=close_pair()[0], other=close_pair()[1], copy=close_pair()[0] + b"\n%", premium=premium(), bare=bare_receipt())
+  one=close_pair()[0], other=close_pair()[1], copy=close_pair()[0] + b"\n%", premium=premium(), bare=bare_receipt(), sale=sale(), purchase=purchase(),
+  strangers=sides(["Bill from", "Musterfirma Nirgendwo GmbH", "Phantasiestraße 3", "10115 Berlin", "Deutschland", "USt-IdNr.: " + D3], ["Bill to", *BRITISH]))
 print(json.dumps(dict(name=OWN_NAME, vat=OWN_VAT, files={k: base64.b64encode(v).decode() for k, v in files.items()})))
 PYTHON
 } | docker run --rm -i --network none kwart-api python - | node tests/e2e/e2e.mjs

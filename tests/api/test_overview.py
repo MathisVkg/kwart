@@ -146,13 +146,10 @@ class Quarters(OverviewTest):
             self.now = datetime.fromisoformat(moment).replace(tzinfo=UTC)
             found = self.look()
             self.assertEqual((found["today"], found["quarter"], found["current"]), (day, quarter, True), moment)
-            self.assertEqual(found["days_left"], (date.fromisoformat(found["due"]) - date.fromisoformat(day)).days)
 
-    def test_countdown(self):
-        for day, left in ((datetime(2026, 12, 22), 34), (datetime(2027, 1, 24), 1), (datetime(2027, 1, 25), 0), (datetime(2027, 1, 26), -1)):
-            self.now = day.replace(hour=12, tzinfo=UTC)
-            found = self.look("2026-Q4")
-            self.assertEqual((found["due"], found["days_left"]), ("2027-01-25", left))
+    def test_only_the_reminder_has_a_date(self):
+        found = self.look("2026-Q4")
+        self.assertFalse({"due", "days_left"} & set(found))   # Kwart is not the official return
 
     def test_days_that_have_passed(self):
         for day, passed in ((datetime(2026, 10, 1), 0), (datetime(2026, 10, 26), 25), (datetime(2026, 12, 22), 82), (datetime(2027, 1, 1), 92), (datetime(2027, 8, 1), 92)):
@@ -193,9 +190,9 @@ class Reminders(OverviewTest):
         for entry in CASES["quarters"][0]["entries"]:
             self.case(entry)
         self.assertIsNone(self.at(2026, 12, 31))
-        self.assertEqual(self.at(2027, 1, 1), {"quarter": "2026-Q4", "estimate": 152985, "days_left": 24})
-        self.assertEqual(self.at(2027, 1, 13)["days_left"], 12)
-        self.assertEqual(self.at(2027, 1, 25)["days_left"], 0)
+        self.assertEqual(self.at(2027, 1, 1), {"quarter": "2026-Q4", "balance": -152985, "due": "2027-01-25"})
+        self.assertEqual(self.at(2027, 1, 13)["due"], "2027-01-25")
+        self.assertEqual(self.at(2027, 1, 25)["due"], "2027-01-25")
         self.assertIsNone(self.at(2027, 1, 26))
         self.at(2027, 1, 13)
         for _ in range(2):   # twice does no harm
@@ -204,7 +201,7 @@ class Reminders(OverviewTest):
         self.assertIsNone(self.look("2026-Q4")["vat_return"])
         self.assertEqual(self.look("2026-Q4")["figures"]["vat_estimate"], 152985)
         self.assertIsNone(self.at(2027, 3, 31))
-        self.assertEqual(self.at(2027, 4, 1), {"quarter": "2027-Q1", "estimate": 0, "days_left": 24})
+        self.assertEqual(self.at(2027, 4, 1), {"quarter": "2027-Q1", "balance": 0, "due": "2027-04-25"})
         with open_db() as db:
             self.assertEqual(len(list(db.scalars(select(AuditLog.id).where(AuditLog.event == "vat_reminder_done")))), 1)
 
@@ -215,7 +212,7 @@ class Reminders(OverviewTest):
         self.now += timedelta(seconds=1)
         self.assertEqual(self.look()["vat_return"]["quarter"], "2026-Q4")
         self.now = datetime(2027, 1, 25, 22, 59, 59, tzinfo=UTC)
-        self.assertEqual(self.look()["vat_return"]["days_left"], 0)
+        self.assertEqual(self.look()["vat_return"]["quarter"], "2026-Q4")
         self.now += timedelta(seconds=1)
         self.assertIsNone(self.look()["vat_return"])
 

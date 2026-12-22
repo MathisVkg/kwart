@@ -13,8 +13,14 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 		await page.locator('aside img').first().evaluate((img) => img.decode());
 		assert.ok(await page.locator('aside img').first().evaluate((img) => img.naturalWidth) > 300);
 	};
+	/** Agrees with the question. About the direction, the answer is that it was received. */
+	const yes = () => page.locator('.ask .yes').last().click();
+	const received = async () => {
+		assert.match(await page.textContent('.ask'), /Did you send this invoice, or receive it\?/);
+		await page.getByRole('button', { name: 'I received it, money out' }).click();
+	};
 	const answerAll = async () => {
-		for (let i = 0; i < 9 && await page.locator('.ask .yes').count(); i++) await page.click('.ask .yes');
+		for (let i = 0; i < 9 && await page.locator('.ask .yes').count(); i++) await yes();
 		await page.getByText('Everything is confirmed.').waitFor();
 	};
 	const save = async () => {
@@ -61,6 +67,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	await page.locator('.document img').first().evaluate((img) => img.decode());
 	assert.match(await page.textContent('.total'), /1\.144,05/);
 	assert.equal(await page.getByText('The amounts add up.').count(), 1);
+	assert.match(await page.textContent('.ask'), /2 things to confirm/); await shot('review-direction-dark'); await received();
 	assert.match(await page.textContent('.ask'), /Is it due on 11 November 2026\?.*“30 dagen”/s);
 	assert.equal(await page.locator('.document rect').count(), 1);
 	await page.waitForLoadState('networkidle');
@@ -138,7 +145,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	const url = page.url();
 	await theme('light'); await page.goto(url); await page.locator('.document img').first().evaluate((img) => img.decode()); await shot('review-light');
 	await theme('dark'); await page.goto(url);
-	await page.waitForLoadState('networkidle');
+	await page.waitForLoadState('networkidle'); await received();
 	await page.getByRole('button', { name: 'Save and erase the document' }).click();
 	assert.match(await page.textContent('[role=alert]'), /Still needed: Category/);
 	await page.selectOption('#category', 'restaurants');
@@ -180,10 +187,10 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	await page.getByText('This exact file was already uploaded.').waitFor(); await shot('duplicate-dark');
 	await page.getByRole('link', { name: /to confirm/ }).click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
 	assert.equal(await page.inputValue('#category'), 'restaurants');
-	assert.match(await page.textContent('.ask'), /already have \(12\/10\/2026, €\s1\.144,05\)\. Save it anyway\?/); await shot('review-duplicate-dark');
+	await received(); assert.match(await page.textContent('.ask'), /already have \(12\/10\/2026, €\s1\.144,05\)\. Save it anyway\?/); await shot('review-duplicate-dark');
 	await page.getByRole('button', { name: "Yes, it's a different one" }).click();
 	assert.match(await page.textContent('.ask'), /Is it due on/);
-	await page.reload(); await page.waitForLoadState('networkidle');
+	await page.reload(); await page.waitForLoadState('networkidle'); await received();
 	await page.getByRole('button', { name: 'Discard this one' }).click(); await page.getByText('Document erased. Nothing was saved.').waitFor();
 	done('the same file again is marked, opens normally with a question, and discarding erases it');
 
@@ -194,14 +201,14 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 		await page.waitForFunction((n) => document.querySelectorAll('.waiting li').length === n && !document.querySelector('.waiting progress'), before + 1);
 		assert.equal(await rows.first().getByRole('link', { name: link }).count(), 1);
 	};
-	await read('one', 'Ready to save'); await read('other', 'Ready to save');
+	await read('one', '1 to confirm'); await read('other', '1 to confirm');
 	assert.equal(await page.getByText('already uploaded').count(), 0);
-	await read('copy', '1 to confirm'); await rows.first().getByRole('link').click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
-	assert.match(await page.textContent('.ask'), /already have \(30\/11\/2026, €\s496,10\)/);
+	await read('copy', '2 to confirm'); await rows.first().getByRole('link').click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
+	await received(); assert.match(await page.textContent('.ask'), /already have \(30\/11\/2026, €\s496,10\)/);
 	await page.fill('#invoice_number', '2026-0299'); assert.equal(await page.locator('.ask').count(), 0);   // corrected: another invoice
 	await page.fill('#invoice_number', '2026-0212'); assert.equal(await page.locator('.ask').count(), 1);
 	await page.goto(`${base}/add`); await page.waitForLoadState('networkidle');
-	done('two close invoices are both ready; the same supplier and number gives the question');
+	done('two close invoices are no duplicates; the same supplier and number gives the question');
 
 	await read('bare', /to confirm/); await rows.first().getByRole('link').click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
 	const cards = [];
@@ -209,7 +216,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	while (await page.locator('.ask').count()) {
 		const title = await page.textContent('.ask h2'); cards.push(title);
 		if (/No country/.test(title)) { await shot('review-absent-dark'); await page.getByRole('button', { name: 'Add it' }).click(); await page.selectOption('#ask-country', 'BE'); await page.getByRole('button', { name: 'Use this' }).click(); }
-		else await page.click('.ask .yes');
+		else await yes();
 	}
 	assert.deepEqual(cards.filter((one) => one.startsWith('No ')), ['No VAT number on this document?', 'No country on this document?', 'No invoice number on this document?', 'No due date on this document?']);
 	assert.equal(await page.inputValue('#country'), 'BE'); await save();
@@ -217,7 +224,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 
 	await read('premium', /to confirm/); await rows.first().getByRole('link').click(); await page.waitForURL(/\/add\/\d+$/); await page.waitForLoadState('networkidle');
 	assert.deepEqual([await page.inputValue('#vat_treatment'), await page.inputValue('#line-0-deductible')], ['exempt', '0']);
-	while (!/insurance, exempt/.test(await page.textContent('.ask h2'))) await page.click('.ask .yes');
+	while (!/insurance, exempt/.test(await page.textContent('.ask h2'))) await yes();
 	await shot('review-insurance-dark'); await page.click('.ask .yes'); await page.selectOption('#category', 'insurance');
 	assert.equal(await page.locator('.ask').count(), 0); await save();
 	done('an insurance premium is proposed as exempt, as a question');
@@ -274,7 +281,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	assert.ok(await page.locator('#category').isVisible());   // the details open where something is missing
 	assert.equal(await page.locator('#total-note button').count(), 0);   // a photo: where the words stand isn't known
 	await page.selectOption('#category', 'other'); await fits('phone review, details'); await page.screenshot({ path: shot.path('review-phone-details'), fullPage: true });
-	while (!/Was it paid on/.test(await page.textContent('.ask h2'))) await page.click('.ask .yes');
+	while (!/Was it paid on/.test(await page.textContent('.ask h2'))) await yes();
 	await shot('review-paid-phone-dark');
 	await answerAll(); assert.notEqual(await page.inputValue('#paid_date'), ''); await save(); await shot('saved-phone-dark');
 	await theme('light'); await page.goto(`${base}/add`); await page.waitForLoadState('networkidle'); await shot('add-phone-light');
@@ -300,7 +307,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 		}
 		assert.fail(`the keyboard can't reach ${id}`);
 	};
-	while (await page.locator('.ask .yes').count()) await press("Yes, that's right", 'Enter');
+	while (await page.locator('.ask .yes').count()) await press((await page.locator('.ask .yes').last().textContent()).trim(), 'Enter');
 	await press('category', 'S');
 	assert.equal(await page.inputValue('#category'), 'software');
 	await press('Save and erase the document', 'Enter');

@@ -39,7 +39,7 @@
 <svelte:head><title>{t('app.title', { page: entry.name })}</title></svelte:head>
 
 <div class="page">
-	<p><a href={data.back}>{t('entry.back')}</a></p>
+	<p><a href={data.back}>{t(data.fromVat ? 'entry.backVat' : 'entry.back')}</a></p>
 	{#if data.changed}<p class="notice" role="status">{t('entry.changesSaved')}</p>{/if}
 	<div>
 		<h1>{entry.name}</h1>

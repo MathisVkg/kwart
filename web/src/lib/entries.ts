@@ -108,7 +108,8 @@ export function paymentText({ status, date }: Payment, invoiceDate: string, insi
 
 export const paymentLong = ({ status, date }: Payment) => t(`payment.${status}`, { date: date ? formatDate(date) : '' });
 
-const KEPT = ['period', 'show', 'category'] as const;
+/** `vat`, `open` and `row` bring back the VAT page when an entry was opened there. */
+const KEPT = ['period', 'show', 'category', 'no_vat', 'vat', 'open', 'row'] as const;
 export type Choice = Partial<Record<(typeof KEPT)[number], string | null>>;
 
 /** What another page needs to know to bring back the same list. */

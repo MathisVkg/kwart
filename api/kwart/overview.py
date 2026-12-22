@@ -16,12 +16,22 @@ OPEN_SHOWN = 4   # entries in "To pay and to receive"
 LIVE = Entry.deleted_at.is_(None)
 
 
+def years_with_entries(db: Db) -> set[int]:
+    return set(map(int, db.scalars(select(extract("year", Entry.invoice_date)).where(LIVE).distinct())))
+
+
+def latest_quarter(db: Db, current: Quarter) -> str | None:
+    """The latest one with entries, to go to from an empty one."""
+    day = db.scalar(select(func.max(Entry.invoice_date)).where(LIVE, Entry.invoice_date <= current.end))
+    return day and Quarter.of(day).key
+
+
 def _vat_reminder(db: Db, day: date) -> dict | None:
     """The quarter that just ended, from the 1st to the 25th of the month after it, until the user says it's done."""
     quarter = Quarter.of(day).beside(-1)
     if day > quarter.due or db.get(VatReminder, quarter.key):
         return None
-    return {"quarter": quarter.key, "estimate": quarter_figures(db, quarter)["vat_estimate"], "days_left": (quarter.due - day).days}
+    return {"quarter": quarter.key, "balance": quarter_figures(db, quarter)["vat"]["balance"], "due": quarter.due}
 
 
 def vat_return_done(db: Db, key: str, ip: str | None, now: datetime) -> None:
@@ -48,22 +58,20 @@ def overview(db: Db, wanted: str | None, now: datetime) -> dict:
     day = date.fromisoformat(iso)
     current = Quarter.of(day)
     quarter = min(Quarter.parse(wanted), current) if wanted else current
-    years = set(map(int, db.scalars(select(extract("year", Entry.invoice_date)).where(LIVE).distinct()))) | {current.year}
+    years = years_with_entries(db) | {current.year}
     beside = {
         "previous": max((year for year in years if year < quarter.year), default=None),
         "next": min((year for year in years if quarter.year < year <= current.year), default=None),
     }
     count = db.scalar(select(func.count(Entry.id)).where(LIVE))
-    latest = db.scalar(select(func.max(Entry.invoice_date)).where(LIVE, Entry.invoice_date <= current.end))
     return {
         "count": count, "quarter": quarter.key, "current": quarter == current, "today": iso,
         "quarters": [{"key": one.key, "started": one <= current} for one in (Quarter(quarter.year, n) for n in range(1, 5))],
         # Another year opens on the same quarter, or on the current one when that hasn't started.
         "years": {side: year and {"year": year, "quarter": min(Quarter(year, quarter.number), current).key} for side, year in beside.items()},
         "days": (quarter.end - quarter.start).days + 1, "days_passed": (min(day, quarter.beside(1).start) - quarter.start).days,
-        "due": quarter.due, "days_left": (quarter.due - day).days,
         "empty": not db.scalar(select(exists().where(LIVE, Entry.invoice_date.between(quarter.start, quarter.end)))),
-        "latest": latest and Quarter.of(latest).key,
+        "latest": latest_quarter(db, current),
         "figures": quarter_figures(db, quarter), "open": _open(db, iso),
         "vat_return": _vat_reminder(db, day) if count else None, "documents": documents.waiting(db, now),
     }

@@ -233,6 +233,9 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	const started = Date.now(); await page.goto(`${base}/entries?period=2024`); await page.locator('tbody tr').nth(1999).waitFor(); const opened = Date.now() - started;
 	await ready(); const asked = Date.now(); await search('fictif 199', 10); const searched = Date.now() - asked;
 	console.log(`     2,000 entries in the browser: page ${opened} ms, search ${searched} ms`); assert.ok(searched < 1000, `the search took ${searched} ms`);
+	const answers = [];
+	for (const quarter of [1, 2, 3, 4]) { const from = Date.now(); const answer = await page.request.get(`${base}/vat?quarter=2024-Q${quarter}&open=charged.reverse.deductible`); await answer.body(); answers.push(Date.now() - from); assert.equal(answer.status(), 200); }
+	console.log(`     2,000 entries: the VAT page answers in ${Math.max(...answers)} ms at most`); assert.ok(Math.max(...answers) < 500, `the VAT page took ${answers} ms`);
 	await search('', 2000);
 	const link = page.locator('tbody a'); await link.nth(60).focus();
 	for (const key of [...Array(12).fill('Shift+Tab'), ...Array(30).fill('Tab')]) { await page.keyboard.press(key); const now = await focused(); assert.ok(!now.hidden && now.visible, `${now.name} is hidden after ${key}`); }

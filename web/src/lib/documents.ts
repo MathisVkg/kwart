@@ -39,6 +39,19 @@ export interface Waiting {
 	available: boolean;
 }
 
+export type Read = { value: any; raw: string; status: 'ok' | 'flagged' | 'missing' | 'calculated'; reasons: string[] };
+/** The other company: another one when the document was sent than when it was received. */
+export const PARTY = ['party_name', 'vat_number', 'country'] as const;
+
+/** What depends on the answer to "Did you send this invoice, or receive it?". */
+export interface Side {
+	fields: Record<(typeof PARTY)[number], Read>;
+	places: Partial<Record<FieldName, Place | null>>;
+	questions: Question[];
+	suggestions: { category: string | null; vat_treatment: string; deductible: number | null };
+	duplicate: Known | null;
+}
+
 export interface Review {
 	id: number;
 	name: string;
@@ -49,13 +62,11 @@ export interface Review {
 	pages: number;
 	summary: { supplier: string; customer: string; items: { name: string; net: number | null }[] } | null;
 	places: Partial<Record<FieldName, Place>>;
-	fields: Record<FieldName, { value: any; raw: string; status: 'ok' | 'flagged' | 'missing' | 'calculated'; reasons: string[] }>;
-	questions: Question[];
+	fields: Record<FieldName, Read>;
+	sides: Record<Direction, Side>;
 	/** Proposed when the document says it was paid by card or in cash. */
 	paid_date: string | null;
 	wrong_currency: string | null;
-	suggestions: { category: string | null; vat_treatment: string; deductible: number | null };
-	duplicate: Known | null;
 	categories: { key: string; deductible: number }[];
 }
 
@@ -86,6 +97,7 @@ export function question(name: Question, value: any, direction: Direction): stri
 	if (value === null || value === '' || (Array.isArray(value) && !value.length)) return t('questions.empty');
 	switch (name) {
 		case 'direction':
+			return t('questions.direction');
 		case 'doc_type':
 			return t(`questions.${name}_${value}` as Key);
 		case 'party_name':

@@ -4,11 +4,11 @@
 	import MonthBars from '#lib/components/MonthBars.svelte';
 	import Ring from '#lib/components/Ring.svelte';
 	import { address, paymentText, signed } from '#lib/entries.ts';
-	import { formatAmount, formatQuarter, formatWhole, MINUS } from '#lib/format.ts';
-	import { categoryName, t } from '#lib/i18n/index.ts';
-	import { dueText } from '#lib/overview.ts';
+	import { formatAmount, formatDayMonth, formatQuarter, formatWhole, MINUS } from '#lib/format.ts';
+	import { categoryName, locale, t } from '#lib/i18n/index.ts';
 	import { parsePeriod, periodOf } from '#lib/period.ts';
 	import { memory } from '#lib/search.svelte.ts';
+	import { signedVat, vatAddress, vatSide, vatWords } from '#lib/vat.ts';
 
 	let { data } = $props();
 	const all = $derived(data.overview);
@@ -28,8 +28,7 @@
 		})
 	);
 
-	const credit = $derived(figures.vat_estimate < 0);
-	const estimate = $derived(formatAmount(Math.abs(figures.vat_estimate)));
+	const estimate = $derived(signedVat(figures.vat.balance));
 	const kept = $derived(formatWhole(figures.kept));
 	/** Smaller letters for longer amounts, so they always fit. */
 	const size = (text: string, ...steps: number[]) => `size-${steps.filter((step) => text.length > step).length}`;
@@ -47,10 +46,10 @@
 	});
 	const largest = $derived(figures.categories.filter((one) => one.total > 0).slice(0, 3));
 	const vatRows = $derived([
-		[t('overview.charged'), formatAmount(figures.vat_charged)],
-		...(figures.vat_reverse ? [[t('overview.reverse'), formatAmount(figures.vat_reverse)]] : []),
-		[t('overview.deductible'), formatAmount(-figures.vat_deductible)],
-		[t(credit ? 'overview.creditRow' : 'overview.estimate'), estimate]
+		[t('overview.charged'), signedVat(figures.vat.charged)],
+		...(figures.vat.reverse ? [[t('overview.reverse'), signedVat(figures.vat.reverse)]] : []),
+		[t('overview.deductible'), signedVat(figures.vat.deductible)],
+		[t('overview.result', { words: vatWords(figures.vat.balance) }), estimate]
 	]);
 
 	// A link from here opens a list as it says, without an earlier search that still narrows it.
@@ -68,11 +67,11 @@
 {#if all.vat_return || all.documents}
 	<section class="reminders" aria-label={t('overview.reminders')}>
 		{#if all.vat_return}
-			{const { quarter, estimate: about, days_left } = $derived(all.vat_return)}
+			{const { quarter, balance, due } = $derived(all.vat_return)}
 			<div class="notice">
 				<p>
-					{t(about < 0 ? 'overview.returnCredit' : 'overview.return', {
-						quarter: named(quarter), amount: formatAmount(Math.abs(about)), due: dueText(days_left, all.today)
+					{t(balance > 0 ? 'overview.returnCredit' : balance < 0 ? 'overview.return' : 'overview.returnZero', {
+						quarter: named(quarter), amount: formatAmount(Math.abs(balance)), date: formatDayMonth(due, locale)
 					})}
 				</p>
 				{#if quarter !== all.quarter}<a href={to(quarter)}>{t('overview.showQuarter', { quarter: named(quarter) })}</a>{/if}
@@ -136,9 +135,9 @@
 
 		<nav class="ring" aria-label={t('overview.quarters')}>
 			<Ring band={12} gap={1.3} rest="track" labels={numbers} {links} highlight={all.quarters.findIndex((one) => one.key === all.quarter)} filled={all.days_passed / all.days}>
-				<p>{t(credit ? 'overview.credit' : 'overview.vat')}</p>
-				<p class={['vat', size(estimate, 10, 14, 17)]}>{estimate}</p>
-				<p class="due">{dueText(all.days_left, all.due)}</p>
+				<p>{t('overview.vat')}</p>
+				<p class={['vat', size(estimate, 12, 14, 17)]}>{estimate}</p>
+				<p class={vatSide(figures.vat.balance)}>{vatWords(figures.vat.balance)}</p>
 			</Ring>
 			{#if years.length}
 				<div class="years">
@@ -194,6 +193,7 @@
 			<dl>
 				{#each vatRows as [name, amount] (name)}<div><dt>{name}</dt><dd>{amount}</dd></div>{/each}
 			</dl>
+			<a class="all" href={vatAddress(all.current ? null : all.quarter)} aria-label={t('overview.detailsOf', { quarter: named(all.quarter) })}>{t('overview.details')}</a>
 		</section>
 	</div>
 {/if}
@@ -335,8 +335,12 @@
 		font-size: 5cqi;
 	}
 
-	.due {
+	.pay {
 		color: var(--out-text);
+	}
+
+	.favour {
+		color: var(--in-text);
 	}
 
 	.years {

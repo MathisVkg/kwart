@@ -51,6 +51,12 @@ export function formatLongDate(iso: string, locale: string): string {
 	return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso));
 }
 
+/** `25 January` */
+export function formatDayMonth(iso: string, locale: string): string {
+	parts(iso);
+	return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(iso));
+}
+
 /** `18 Dec` or `18 Dec 2026` */
 export function formatDay(iso: string, locale: string, year = false): string {
 	parts(iso);

@@ -14,6 +14,7 @@ from .crypto import Encrypted, EncryptedJson
 DIRECTIONS = ("in", "out")
 ENTRY_TYPES = ("invoice", "credit_note", "receipt")
 VAT_TREATMENTS = ("belgium", "reverse_charge_eu", "outside_eu", "exempt")
+VAT_HINTS = ("no_vat", "nothing_deducted", "charged_abroad")
 SOURCES = ("xml", "pdf", "photo", "manual")
 FREQUENCIES = ("monthly", "quarterly", "yearly")
 STATUSES = ("ok", "flagged", "missing", "calculated")
@@ -268,3 +269,13 @@ class VatReminder(Base):
     __table_args__ = (CheckConstraint("quarter ~ '^[0-9]{4}-Q[1-4]$'", name="quarter"),)
     quarter: Mapped[str] = mapped_column(String(7), primary_key=True)
     done_at: Mapped[datetime] = _time()
+
+
+class VatHintSeen(Base):
+    """A hint of the VAT page that the user marked as right. It comes back when the entry changes."""
+
+    __tablename__ = "vat_hints_seen"
+    __table_args__ = (one_of("hint", VAT_HINTS),)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True)
+    hint: Mapped[str] = mapped_column(Text, primary_key=True)
+    seen_at: Mapped[datetime] = _time()

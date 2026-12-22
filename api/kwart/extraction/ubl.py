@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from xml.parsers import expat
 
 from .parse import due_from_term, find_dates, find_term, fold, normalise_vat, vat_country
-from .rules import _DUE, _PAID, is_own_vat, says_paid_at_once
+from .rules import _DUE, _PAID, is_own_vat, plain_name, says_paid_at_once
 from .types import Context, Extraction, Field, ReadError, VatLine
 
 
@@ -102,7 +103,18 @@ def _due_date(root: ET.Element, issued: date | None, out: Extraction) -> None:
         out["due_date"] = Field(issued, "", ["calculated"])
 
 
-def extract_ubl(data: bytes, ctx: Context) -> Extraction:
+def _is_own(party: ET.Element | None, ctx: Context) -> bool:
+    """By VAT number. A party without one can still carry it as its company or Peppol number. Otherwise by name."""
+    vat = _vat(party)
+    numbers = [_text(party, path) for path in ("PartyLegalEntity/CompanyID", "EndpointID", "PartyIdentification/ID")]
+    if not vat and any(is_own_vat(re.sub(r"^\d{4}:", "", number), ctx) for number in numbers if number):
+        return True
+    names = [_text(party, path) for path in ("PartyName/Name", "PartyLegalEntity/RegistrationName")]
+    own = plain_name(ctx.own.name)
+    return is_own_vat(vat, ctx) if vat else bool(own) and any(plain_name(name) == own for name in names if name)
+
+
+def extract_ubl(data: bytes, ctx: Context, side: str | None = None) -> Extraction:
     root = _parse(data)
     out = Extraction()
 
@@ -111,7 +123,12 @@ def extract_ubl(data: bytes, ctx: Context) -> Extraction:
 
     supplier = root.find("AccountingSupplierParty/Party")
     customer = root.find("AccountingCustomerParty/Party")
-    party = customer if _vat(supplier) and is_own_vat(_vat(supplier), ctx) else supplier
+    sent, received = _is_own(supplier, ctx), _is_own(customer, ctx)
+    out.direction = Field("in" if sent and not received else "out", "", [] if sent != received else
+                          ["signs contradict each other" if sent else "own company not found"])
+    if side:
+        out.direction.value = side
+    party = customer if out.direction.value == "in" else supplier
     vat = _vat(party)
     # The trade name first: it is the name printed on the invoice. The registered name is the fallback.
     put("party_name", _text(party, "PartyName/Name", "PartyLegalEntity/RegistrationName"))

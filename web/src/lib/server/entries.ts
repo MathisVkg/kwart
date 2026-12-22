@@ -4,6 +4,7 @@ import { address, kept, SHOWS, type Entry, type List, type Show } from '#lib/ent
 import { fold, searchedTotal } from '#lib/format.ts';
 import { categoryName } from '#lib/i18n/index.ts';
 import { parsePeriod, periodOf } from '#lib/period.ts';
+import { SECTIONS } from '#lib/vat.ts';
 import { api } from './api.ts';
 import { sessionToken } from './cookies.ts';
 
@@ -24,13 +25,14 @@ export function chosen(params: URLSearchParams) {
 	return {
 		period: parsePeriod(params.get('period'), today()),
 		show: SHOWS.includes(show) ? show : ('all' as const),
-		category: params.get('category')?.slice(0, 50) || null
+		category: params.get('category')?.slice(0, 50) || null,
+		no_vat: SECTIONS.find((one) => one === params.get('no_vat')) ?? null
 	};
 }
 
-export async function find(event: RequestEvent, { period, show, category }: ReturnType<typeof chosen>, search = ''): Promise<List> {
+export async function find(event: RequestEvent, { period, show, category, no_vat }: ReturnType<typeof chosen>, search = ''): Promise<List> {
 	const text = fold(search);
-	const about = { start: period.start, end: period.end, show, category, search };
+	const about = { start: period.start, end: period.end, show, category, no_vat, search };
 	const { ok, data } = await call<List>(event, 'POST', '/entries/find', about);
 	if (!ok) error(400);
 	if (!text) return data;
@@ -53,7 +55,8 @@ export async function markPaid(event: RequestEvent) {
 export async function remove(event: RequestEvent) {
 	const form = await event.request.formData();
 	const { ok } = await call(event, 'DELETE', numbered(form.get('id')));
-	redirect(303, address(kept(new URLSearchParams(String(form.get('list') ?? ''))), ok ? { deleted: Number(form.get('id')) } : {}));
+	const { period, show, category, no_vat, vat } = kept(new URLSearchParams(String(form.get('list') ?? '')));
+	redirect(303, address({ period: period ?? vat, show, category, no_vat }, ok ? { deleted: Number(form.get('id')) } : {}));
 }
 
 /** Brings a deleted entry back, and shows it in the list. */

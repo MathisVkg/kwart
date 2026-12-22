@@ -38,6 +38,8 @@ _REASONS = {
     "read by OCR, without check digits to test": "hard_to_read", "hard to read": "hard_to_read",
     "in the future": "future", "over 2 years old": "old", "before the invoice date": "before",
     "not EUR": "currency",
+    "own company stands first": "own_first", "own company not found": "own_missing", "nothing says who sent it": "no_sides",
+    "signs contradict each other": "contradict", "no other company found": "no_other",
 }
 
 
@@ -178,21 +180,18 @@ def _places(data: bytes, raws: dict[str, str]) -> dict[str, list[int]]:
 
 # --- Values -----------------------------------------------------------------
 
-def _xml_details(data: bytes, ctx) -> tuple[str, dict]:
-    """Who sent it, and a summary to look at, since an XML file has no pages."""
-    from .extraction.rules import is_own_name, is_own_vat
-    from .extraction.ubl import _parse, _scaled, _text, _vat
+def _xml_details(data: bytes) -> dict:
+    """A summary to look at, since an XML file has no pages."""
+    from .extraction.ubl import _parse, _scaled, _text
 
     root = _parse(data)
     parties = [root.find(f"Accounting{side}Party/Party") for side in ("Supplier", "Customer")]
     names = [_text(p, "PartyName/Name", "PartyLegalEntity/RegistrationName") for p in parties]
-    vat = _vat(parties[0])
-    own = is_own_vat(vat, ctx) if vat else is_own_name(names[0] or "", ctx)
     items = [
         {"name": (_text(line, "Item/Name", "Item/Description") or "")[:120], "net": _scaled(_text(line, "LineExtensionAmount"))}
         for line in [*root.findall("InvoiceLine"), *root.findall("CreditNoteLine")][:50]
     ]
-    return ("in" if own else "out"), {"supplier": (names[0] or "")[:200], "customer": (names[1] or "")[:200], "items": items}
+    return {"supplier": (names[0] or "")[:200], "customer": (names[1] or "")[:200], "items": items}
 
 
 def _is_insurance(doc, fields: dict) -> bool:
@@ -213,28 +212,6 @@ def _is_paid(doc, doc_type: str | None) -> bool:
     return paid_at_once(doc.xml) if doc.kind == "xml" else paid_on_the_spot(doc, doc_type == "receipt")
 
 
-def _printed_direction(doc, ctx, out) -> tuple[str, list[str]]:
-    """The one who sends an invoice stands first on it. Money in is only a guess, so it is asked."""
-    from .extraction.parse import find_vat, fold
-    from .extraction.rules import is_own_name, is_own_vat, plain_name
-    import re
-
-    customer = re.compile(r"\b(?:bill(?:ed)? to|client|customer|klant|kunde|facture a|factuur aan|destinataire|rechnung an|sold to)\b")
-    party, party_vat = plain_name(out["party_name"].value or ""), out["vat_number"].value
-    own_at = party_at = None
-    labelled = False
-    for number, line in enumerate(doc.lines):
-        for cell in line.cells:
-            if own_at is None and (is_own_name(cell.text, ctx) or any(is_own_vat(f.value, ctx) for f in find_vat(cell.text))):
-                own_at = number
-                labelled = any(customer.search(fold(x.text)) for x in doc.lines[max(0, number - 2):number + 1])
-            if party_at is None and ((party and party in plain_name(cell.text)) or any(f.value == party_vat for f in find_vat(cell.text))):
-                party_at = number
-    if own_at is not None and not labelled and party_at is not None and own_at < party_at:
-        return "in", ["own_first"]
-    return "out", []
-
-
 def _plain(value):
     from .extraction import VatLine
 
@@ -245,32 +222,39 @@ def _plain(value):
     return value[:200] if isinstance(value, str) else value
 
 
+PARTY = ("party_name", "vat_number", "country")   # they depend on who sent the document
+
+
+def _shown(field) -> dict:
+    return {"value": _plain(field.value), "raw": field.raw[:200], "reasons": sorted({reason(r) for r in field.reasons})}
+
+
+def _set_status(field: dict) -> None:
+    field["status"] = ("missing" if field["value"] is None else "calculated" if "calculated" in field["reasons"]
+                       else "flagged" if field["reasons"] else "ok")
+
+
 def values(data: bytes, ctx) -> dict:
     from .extraction import extract, read
 
     doc = read(data)
     out = extract(doc, ctx)
-    fields = {
-        name: {"value": _plain(f.value), "raw": f.raw[:200], "reasons": sorted({reason(r) for r in f.reasons})}
-        for name, f in out.fields.items()
-    }
-    summary = None
-    if doc.kind == "xml":
-        side, summary = _xml_details(data, ctx)
-        fields["direction"] = {"value": side, "raw": "", "reasons": []}
-    else:
-        side, reasons = _printed_direction(doc, ctx, out)
-        fields["direction"] = {"value": side, "raw": "", "reasons": reasons}
+    fields = {name: _shown(f) for name, f in out.fields.items()} | {"direction": _shown(out.direction)}
+    summary = _xml_details(data) if doc.kind == "xml" else None
+    # The other company for each answer to "Did you send this invoice, or receive it?".
+    here = out.direction.value
+    other = extract(doc, ctx, "out" if here == "in" else "in")
+    sides = {here: {n: fields[n] for n in PARTY}, "out" if here == "in" else "in": {n: _shown(other[n]) for n in PARTY}}
 
     # No VAT anywhere: the whole amount is one line without VAT, if the user agrees.
     total, lines = fields["total"], fields["vat_lines"]
     if lines["value"] is None and not lines["reasons"] and total["value"] is not None and "vat_mentioned" not in total["reasons"]:
         fields["vat_lines"] = {"value": [[total["value"], 0, 0]], "raw": "", "reasons": ["calculated", "no_vat"]}
-    for field in fields.values():
-        field["status"] = ("missing" if field["value"] is None else "calculated" if "calculated" in field["reasons"]
-                           else "flagged" if field["reasons"] else "ok")
-    places = _places(data, {n: f["raw"] for n, f in fields.items()}) if doc.kind == "pdf" else {}
-    return {"kind": doc.kind, "fields": fields, "summary": summary, "places": places, "insurance": _is_insurance(doc, fields),
+    for field in [*fields.values(), *(f for side in sides.values() for f in side.values())]:
+        _set_status(field)
+    raws = {n: f["raw"] for n, f in fields.items()} | {f"{side}.{n}": f["raw"] for side, found in sides.items() for n, f in found.items()}
+    places = _places(data, raws) if doc.kind == "pdf" else {}
+    return {"kind": doc.kind, "fields": fields, "sides": sides, "summary": summary, "places": places, "insurance": _is_insurance(doc, fields),
             "paid": _is_paid(doc, fields["doc_type"]["value"])}
 
 

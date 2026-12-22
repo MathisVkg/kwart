@@ -8,8 +8,8 @@
 	import Problem from '#lib/components/Problem.svelte';
 	import Sides from '#lib/components/Sides.svelte';
 	import {
-		countries, fieldName, isRead, OPTIONAL, problemText, question, TREATMENTS, TYPES,
-		type FieldName, type Known, type Place, type Question, type ReadLine, type Review
+		countries, fieldName, isRead, OPTIONAL, PARTY, problemText, question, TREATMENTS, TYPES,
+		type Direction, type FieldName, type Known, type Place, type Question, type ReadLine, type Review
 	} from '#lib/documents.ts';
 	import { isForeign } from '#lib/amounts.ts';
 	import { EntryForm } from '#lib/entry-form.svelte.ts';
@@ -26,10 +26,11 @@
 
 	// What was read. The form starts from it, and is then the user's.
 	const read = untrack(() => review);
-	const value = (name: FieldName) => read.fields[name].value;
-	const readLines: [number | null, number, number | null][] = value('vat_lines') ?? [[null, 2100, null]];
+	const value = (name: FieldName) => found[name].value;
+	const readLines: [number | null, number, number | null][] = read.fields.vat_lines.value ?? [[null, 2100, null]];
 	const form = untrack(() => {
-		const { suggestions } = read;
+		const value = (name: FieldName) => read.fields[name].value;
+		const { suggestions } = read.sides[(value('direction') ?? 'out') as Direction];
 		const selfDeclared = isForeign(suggestions.vat_treatment) && value('direction') !== 'in';
 		return new EntryForm(
 			{
@@ -42,6 +43,11 @@
 			{ categories: read.categories, base: suggestions, today, printed: true }
 		);
 	});
+
+	/** The side that was chosen, with the other company as it was read for it. */
+	const side = $derived(read.sides[form.direction]);
+	const found = $derived({ ...read.fields, ...side.fields });
+	const wherePrinted = $derived<Partial<Record<FieldName, Place | null>>>({ ...read.places, ...side.places });
 
 	let confirmed = $state<Question[]>([]);
 	let changing = $state(false);
@@ -75,14 +81,15 @@
 		paid_date: form.paidIso,
 		vat_treatment: form.treatment
 	});
+	const beforehand = untrack(() => now);
 	/** The same before anything was changed. */
-	const first = untrack(() => now);
+	const first = $derived({ ...beforehand, ...Object.fromEntries(PARTY.map((one) => [one, value(one) ?? ''])) } as typeof now);
 
 	// --- Questions, one at a time
-	const insured = $derived(form.category === 'insurance' && form.category !== read.suggestions.category && !form.treatmentChosen);
+	const insured = $derived(form.category === 'insurance' && form.category !== side.suggestions.category && !form.treatmentChosen);
 	const questions = $derived<Question[]>([
-		...read.questions.filter((one) => one !== 'vat_treatment' || form.treatment === 'exempt'),
-		...(insured && !read.questions.includes('vat_treatment') ? (['vat_treatment'] as const) : [])
+		...side.questions.filter((one) => one !== 'vat_treatment' || form.treatment === 'exempt'),
+		...(insured && !side.questions.includes('vat_treatment') ? (['vat_treatment'] as const) : [])
 	]);
 	const left = $derived(questions.filter((one) => !confirmed.includes(one)));
 	const asked = $derived<Question | undefined>(left[0]);
@@ -103,7 +110,8 @@
 		if (one === 'paid_date') return t('review.paidAtOnce');
 		if (absent(one)) return t('review.absent');
 		if (one === 'currency' && value(one) === null) return t('review.noCurrency');
-		const { raw, status, reasons } = read.fields[one];
+		const { raw, status, reasons } = found[one];
+		if (one === 'direction' && !reasons.length) return t('reasons.unsure');
 		const words = raw.split('\n')[0];
 		if (status === 'calculated' && words) return t('review.workedOut', { words });
 		const why = reasons.includes('no_vat') ? ['no_vat'] : reasons.slice(0, 2);
@@ -134,20 +142,20 @@
 	/** The words a value was read from, as long as it is still that value. */
 	function note(one: FieldName): string | undefined {
 		if (changed(one)) return undefined;
-		const { raw, status } = read.fields[one];
+		const { raw, status } = found[one];
 		const words = raw.split('\n').join(' … ');
 		return words ? t(status === 'calculated' ? 'review.calculatedFrom' : 'review.readFrom', { words }) : undefined;
 	}
 
 	/** Those words in the document: beside the form, or over the whole window when there is no room beside it. */
 	function reveal(one: FieldName) {
-		const place = read.places[one];
+		const place = wherePrinted[one];
 		if (!place) return;
 		focused = one;
 		if (beside?.visible()) beside.goTo(place);
 		else open(place);
 	}
-	const revealer = (one: FieldName) => (review.available && read.places[one] ? () => reveal(one) : undefined);
+	const revealer = (one: FieldName) => (review.available && wherePrinted[one] ? () => reveal(one) : undefined);
 
 	function open(at: Place | null = null) {
 		start = at;
@@ -156,7 +164,32 @@
 	}
 
 	// --- Changes that lead to others
+	/** Another side is another company. What was typed stays, and everything else is proposed again. */
+	let categoryChosen = false;
+	let shown = form.direction;
+	function chooseSide() {
+		if (form.direction === shown) return;
+		const before = read.sides[shown];
+		shown = form.direction;
+		const { fields, suggestions } = read.sides[shown];
+		const names = { party_name: 'name', vat_number: 'vatNumber', country: 'country' } as const;
+		for (const one of PARTY) {
+			if (form[names[one]] !== (before.fields[one].value ?? '')) continue; // typed
+			form[names[one]] = fields[one].value ?? '';
+			confirmed = confirmed.filter((other) => other !== one);
+		}
+		if (!form.treatmentChosen) confirmed = confirmed.filter((one) => one !== 'vat_treatment');
+		form.chooseBase(suggestions, !categoryChosen);
+	}
+
+	function answerSide(direction: Direction) {
+		form.direction = direction;
+		chooseSide();
+		confirm();
+	}
+
 	function chooseCategory() {
+		categoryChosen = true;
 		if (form.chooseCategory()) confirmed = confirmed.filter((one) => one !== 'vat_treatment');
 	}
 
@@ -167,10 +200,12 @@
 
 	// --- Saving
 	const identity = $derived(form.identity);
-	const firstIdentity = untrack(() => identity);
+	/** The invoice as it was read, for the chosen side. */
+	const readIdentity = $derived(JSON.stringify([value('party_name') ?? '', value('vat_number') ?? '', value('invoice_number') ?? '']));
 	const duplicate = $derived.by(() => {
 		if (result?.duplicate && sent === identity) return result.duplicate;
-		return review.duplicate && (review.duplicate.reason === 'file' || identity === firstIdentity) ? review.duplicate : null;
+		const known = side.duplicate;
+		return known && (known.reason === 'file' || identity === readIdentity) ? known : null;
 	});
 	const duplicateOpen = $derived(!!duplicate && different !== identity);
 	const openCount = $derived(left.length + (duplicateOpen ? 1 : 0));
@@ -235,11 +270,11 @@
 		onnote: revealer(one),
 		onchange: where ? undefined : () => settle(one),
 		wrong: wrong(one),
-		missing: read.fields[one].status === 'missing',
+		missing: found[one].status === 'missing',
 		onfocus: () => (focused = one)
 	})}
 	{#if one === 'direction'}
-		<Sides bind:direction={form.direction} name="{where}direction" onchange={form.chooseDirection} />
+		<Sides bind:direction={form.direction} name="{where}direction" onchange={() => { chooseSide(); settle('direction'); }} />
 	{:else if one === 'party_name'}
 		<Control {...common} bind:value={form.name} />
 	{:else if one === 'vat_number'}
@@ -305,7 +340,7 @@
 			</div>
 		{/if}
 
-		{#if duplicate && duplicateOpen && !review.wrong_currency}
+		{#if duplicate && duplicateOpen && asked !== 'direction' && !review.wrong_currency}
 			<Ask above={openCount === 1 ? t('review.one') : t('review.many', { count: openCount })} title={known ? t('review.duplicate', { known }) : t('review.duplicateUnknown')}>
 				<p>
 					{t(duplicate.reason === 'file' ? 'review.duplicateFile' : 'review.duplicateNumber')}
@@ -325,15 +360,20 @@
 					</div>
 				{/if}
 				{#snippet choices()}
-					<button type="button" class="button yes" onclick={confirm}>
-						{t(changing ? 'review.use' : absent(asked) ? 'review.none' : 'review.yes')}
-					</button>
-					{#if !changing && asked !== 'currency'}
-						<button type="button" class="button other" onclick={() => (changing = true)}>
-							{t(absent(asked) ? 'review.addIt' : ['due_date', 'invoice_date', 'paid_date'].includes(asked) ? 'review.changeDate' : 'review.change')}
+					{#if asked === 'direction'}
+						<button type="button" class="button yes" onclick={() => answerSide('in')}>{t('review.sent')}</button>
+						<button type="button" class="button yes" onclick={() => answerSide('out')}>{t('review.received')}</button>
+					{:else}
+						<button type="button" class="button yes" onclick={confirm}>
+							{t(changing ? 'review.use' : absent(asked) ? 'review.none' : 'review.yes')}
 						</button>
+						{#if !changing && asked !== 'currency'}
+							<button type="button" class="button other" onclick={() => (changing = true)}>
+								{t(absent(asked) ? 'review.addIt' : ['due_date', 'invoice_date', 'paid_date'].includes(asked) ? 'review.changeDate' : 'review.change')}
+							</button>
+						{/if}
+						{#if asked === 'paid_date'}<button type="button" class="button other" onclick={notPaid}>{t('payment.unpaid')}</button>{/if}
 					{/if}
-					{#if asked === 'paid_date'}<button type="button" class="button other" onclick={notPaid}>{t('payment.unpaid')}</button>{/if}
 				{/snippet}
 			</Ask>
 		{:else if (questions.length || duplicate) && !review.wrong_currency}
@@ -417,11 +457,11 @@
 		</div>
 	</div>
 
-	<aside><DocumentView bind:this={beside} {review} {mark} onfull={() => open()} /></aside>
+	<aside><DocumentView bind:this={beside} {review} places={wherePrinted} {mark} onfull={() => open()} /></aside>
 </div>
 
 <dialog bind:this={dialog} onclose={() => (viewing = false)} aria-label={t('review.view')}>
-	{#if viewing}<DocumentView {review} {mark} {start} onclose={() => dialog.close()} />{/if}
+	{#if viewing}<DocumentView {review} places={wherePrinted} {mark} {start} onclose={() => dialog.close()} />{/if}
 </dialog>
 
 <style>

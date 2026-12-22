@@ -72,35 +72,106 @@ def vat_of_line(direction: str, treatment: str, net: int, rate: int, vat: int, d
     return 0, share(vat, deductible) if treatment == "belgium" else 0
 
 
-def quarter_figures(db: Db, quarter: Quarter) -> dict:
-    """Every figure of a quarter. The invoice date decides, paid or not, and deleted entries count nowhere."""
-    lines = db.execute(select(
-        Entry.direction, Entry.vat_treatment, Entry.invoice_date, Entry.paid_date, Category.key,
+@dataclass(frozen=True)
+class Line:
+    """One VAT line of an entry, and what it does to the estimate. The overview and the VAT page both add these up."""
+    entry: int
+    contact: int
+    direction: str
+    treatment: str
+    day: date
+    paid: date | None
+    category: str
+    default: int   # deductible % of the category
+    net: int
+    rate: int
+    vat: int
+    part: int      # deductible %
+    due: int
+    back: int
+
+    @property
+    def deductible_vat(self) -> int:
+        """The Belgian VAT of an expense, before the deductible % is applied."""
+        return 0 if self.direction == "in" else self.due if self.treatment in FOREIGN else self.vat if self.treatment == "belgium" else 0
+
+    def is_in(self, section: str) -> bool:
+        if section == "deductible":
+            return self.deductible_vat != 0
+        return self.due != 0 and (self.direction == "in") == (section == "charged")
+
+    def could_be_in(self, section: str) -> bool:
+        """The kind of entry that a section is about, with VAT or without."""
+        return self.direction == "in" if section == "charged" else self.direction == "out" and (section == "deductible" or self.treatment in FOREIGN)
+
+
+SECTIONS = ("charged", "reverse", "deductible")
+
+
+def vat_lines(db: Db, start: date | None, end: date | None) -> list[Line]:
+    """The invoice date decides, paid or not, and deleted entries count nowhere. The latest first, as in the entries list."""
+    query = select(
+        Entry.id, Entry.contact_id, Entry.direction, Entry.vat_treatment, Entry.invoice_date, Entry.paid_date, Category.key, Category.default_deductible_bp,
         EntryLine.net_cents, EntryLine.vat_rate_bp, EntryLine.vat_cents, EntryLine.deductible_bp,
-    ).join(EntryLine, EntryLine.entry_id == Entry.id).join(Category, Category.id == Entry.category_id).where(
-        Entry.deleted_at.is_(None), Entry.invoice_date.between(quarter.start, quarter.end)))
+    ).join(EntryLine, EntryLine.entry_id == Entry.id).join(Category, Category.id == Entry.category_id).where(Entry.deleted_at.is_(None))
+    if start:
+        query = query.where(Entry.invoice_date >= start)
+    if end:
+        query = query.where(Entry.invoice_date <= end)
+    rows = db.execute(query.order_by(Entry.invoice_date.desc(), Entry.id.desc(), EntryLine.id))
+    return [Line(*row, *vat_of_line(row[2], row[3], *row[8:])) for row in rows]
+
+
+def without_vat(lines: list[Line], section: str) -> set[int]:
+    """The entries that a section is about, but that have no VAT in it."""
+    return {x.entry for x in lines if x.could_be_in(section)} - {x.entry for x in lines if x.is_in(section)}
+
+
+def _signed(charged: int, reverse: int, deductible: int) -> dict:
+    """As it is shown: + is in the user's favour, − is to pay."""
+    return {"charged": -charged, "reverse": -reverse, "deductible": deductible, "balance": deductible - charged - reverse}
+
+
+def vat_details(lines: list[Line]) -> dict:
+    """The estimate, line by line. The rows of a section add up to its total, and the totals to the balance."""
+    def row(line: Line, section: str) -> dict:
+        found = {"entry": line.entry, "contact": line.contact, "date": line.day, "treatment": line.treatment, "category": line.category,
+                 "net": line.net, "rate": line.rate}
+        if section == "deductible":
+            return found | {"vat": line.deductible_vat, "deductible": line.part, "effect": line.back}
+        return found | {"effect": -line.due}
+
+    sections = {one: [row(x, one) for x in lines if x.is_in(one)] for one in SECTIONS}
+    totals = {one: sum(x["effect"] for x in rows) for one, rows in sections.items()}
+    return {
+        "vat": _signed(-totals["charged"], -totals["reverse"], totals["deductible"]),
+        "sections": {one: {"rows": rows, "entries": len({x["entry"] for x in rows}), "without": len(without_vat(lines, one))} for one, rows in sections.items()},
+    }
+
+
+def quarter_figures(db: Db, quarter: Quarter) -> dict:
+    """Every figure of a quarter."""
     money, unpaid = {"in": 0, "out": 0}, {"in": 0, "out": 0}
     months = {month: {"in": 0, "out": 0} for month in quarter.months}
     categories: dict[str, int] = defaultdict(int)
     charged = reverse = deductible = 0
-    for direction, treatment, day, paid, category, net, rate, vat, part in lines:
-        total = net + vat
-        money[direction] += total
-        months[day.replace(day=1)][direction] += total
-        if paid is None:
-            unpaid[direction] += total
-        if direction == "out":
-            categories[category] += total
-        due, back = vat_of_line(direction, treatment, net, rate, vat, part)
-        deductible += back
-        if direction == "in":
-            charged += due
+    for line in vat_lines(db, quarter.start, quarter.end):
+        total = line.net + line.vat
+        money[line.direction] += total
+        months[line.day.replace(day=1)][line.direction] += total
+        if line.paid is None:
+            unpaid[line.direction] += total
+        deductible += line.back
+        if line.direction == "in":
+            charged += line.due
         else:
-            reverse += due
+            categories[line.category] += total
+            reverse += line.due
     estimate = charged + reverse - deductible
     return {
         "in": money["in"], "out": money["out"],
         "vat_charged": charged, "vat_reverse": reverse, "vat_due": charged + reverse, "vat_deductible": deductible, "vat_estimate": estimate,
+        "vat": _signed(charged, reverse, deductible),
         "kept": money["in"] - money["out"] - estimate,
         "months": [{"month": month, **sides} for month, sides in months.items()],
         "categories": [{"key": key, "total": total} for key, total in sorted(categories.items(), key=lambda one: (-one[1], one[0]))],

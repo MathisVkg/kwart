@@ -47,6 +47,7 @@ class Field:
 class Extraction:
     fields: dict[str, Field] = field(default_factory=lambda: {n: Field() for n in FIELDS})
     notes: list[str] = field(default_factory=list)
+    direction: Field = field(default_factory=Field)   # "in" or "out", with reasons when it is only a guess
 
     def __getitem__(self, name: str) -> Field:
         return self.fields[name]
@@ -76,6 +77,8 @@ class Cell:
 @dataclass(frozen=True)
 class Line:
     cells: tuple[Cell, ...]
+    top: float = 0
+    bottom: float = 0
 
     @property
     def text(self) -> str:

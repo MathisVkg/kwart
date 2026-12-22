@@ -13,8 +13,9 @@ from .crypto import invoice_number_hash, name_hash, vat_hash
 from .extraction.parse import fold, normalise_vat
 from .extraction.rules import plain_name
 from .extraction.validate import TOLERANCE
+from .figures import vat_lines, without_vat
 from .jobs import KEEP_DELETED, today
-from .models import AuditLog, Category, Contact, Entry, EntryLine, ExtractionStat, RecurringRule
+from .models import AuditLog, Category, Contact, Entry, EntryLine, ExtractionStat, RecurringRule, VatHintSeen
 
 LIMIT = 10**11   # one billion euros, in cents
 FIRST, LAST = date(2000, 1, 1), date(2100, 1, 1)
@@ -83,6 +84,18 @@ def find_contact(db: Db, vat: str | None, name: str | None) -> Contact | None:
         return None
     query = select(Contact).where(Contact.name_hash == hash_name(name)).order_by(Contact.id.desc())
     return db.scalar((query.where(Contact.vat_number_hash.is_(None)) if vat else query).limit(1))
+
+
+def memory(db: Db, contact: Contact | None) -> dict:
+    """What is proposed for a contact."""
+    category = contact and contact.default_category_id and db.get(Category, contact.default_category_id)
+    return {"category": category.key if category else None, "vat_treatment": contact and contact.default_vat_treatment,
+            "deductible": contact and contact.default_deductible_bp}
+
+
+def sides_of(db: Db, contact_id: int) -> set[str]:
+    """Whether a contact pays, is paid, or both."""
+    return set(db.scalars(select(Entry.direction).where(Entry.contact_id == contact_id, Entry.deleted_at.is_(None)).distinct()))
 
 
 def contacts(db: Db) -> list[dict]:
@@ -215,10 +228,15 @@ def _fill(entry: Entry, new: NewEntry, contact: Contact, category: Category) -> 
         entry.note = new.note
 
 
-def _remember(contact: Contact, new: NewEntry, category: Category) -> None:
-    contact.default_category_id, contact.default_vat_treatment = category.id, new.vat_treatment
-    if new.direction == "out":
-        contact.default_deductible_bp = max(new.lines, key=lambda x: abs(x.net)).deductible
+def _remember(db: Db, contact_id: int) -> None:
+    """What is proposed for a contact comes from its latest entry as it is now, so a correction or a deletion corrects that too."""
+    db.flush()
+    latest = db.scalar(_latest_live(select(Entry).where(Entry.contact_id == contact_id)))
+    line = latest and latest.direction == "out" and db.scalar(
+        select(EntryLine).where(EntryLine.entry_id == latest.id).order_by(func.abs(EntryLine.net_cents).desc(), EntryLine.id).limit(1))
+    db.execute(update(Contact).where(Contact.id == contact_id).values(
+        default_category_id=latest and latest.category_id, default_vat_treatment=latest and latest.vat_treatment,
+        default_deductible_bp=line.deductible_bp if line else None))
 
 
 def log(db: Db, event: str, entry: Entry, ip: str | None, fields: list[str] | None = None) -> None:
@@ -231,13 +249,13 @@ def add(db: Db, new: NewEntry, category: Category, ip: str | None, now: datetime
     if new.vat_number and not contact.vat_number:
         _set_vat(contact, new.vat_number)
     contact.country = new.country or contact.country
-    _remember(contact, new, category)
     db.flush()
     entry = Entry(source=source, file_hash=digest, created_at=now, updated_at=now)
     _fill(entry, new, contact, category)
     db.add(entry)
     db.flush()
     _add_lines(db, entry, _lines(new))
+    _remember(db, contact.id)
     log(db, "entry_created", entry, ip)
     return entry
 
@@ -295,10 +313,11 @@ def change(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) ->
     db.flush()
     after = _values(db, entry)
     changed = [name for name in after if after[name] != before[name]]
-    if {"direction", "category", "vat_treatment", "vat_lines"} & set(changed):
-        _remember(contact, new, category)
+    for one in {contact.id, was}:
+        _remember(db, one)
     if changed:
         entry.updated_at = now
+        db.execute(delete(VatHintSeen).where(VatHintSeen.entry_id == number))   # what looked right was the entry as it was
         log(db, "entry_changed", entry, ip, changed)
     db.flush()
     if contact.id != was:
@@ -320,6 +339,7 @@ def set_paid(db: Db, number: int, paid: date | None, ip: str | None, now: dateti
 def _set_deleted(db: Db, entry: Entry, at: datetime | None) -> None:
     """Not a change of what the entry says, so "changed on" stays."""
     db.execute(update(Entry).where(Entry.id == entry.id).values(deleted_at=at, updated_at=Entry.updated_at))
+    _remember(db, entry.contact_id)
 
 
 def remove(db: Db, number: int, ip: str | None, now: datetime) -> None:
@@ -395,6 +415,7 @@ class Wanted(BaseModel):
     end: date | None = None   # included
     show: Literal["all", "in", "out", "unpaid"] = "all"
     category: str | None = Field(None, max_length=50)
+    no_vat: Literal["charged", "reverse", "deductible"] | None = None   # entries without VAT in this section of the VAT page
     search: str = Field("", max_length=200)
     # What the search text can mean besides words: categories by their translated name, and a total between two amounts.
     search_categories: list[str] = Field([], max_length=50)
@@ -421,7 +442,11 @@ def find(db: Db, wanted: Wanted, now: datetime) -> dict:
     rows = db.execute(query).all()
     names = dict(db.execute(select(Contact.id, Contact.name).where(Contact.id.in_({r.contact_id for r in rows}))).all())
 
+    without = without_vat(vat_lines(db, wanted.start, wanted.end), wanted.no_vat) if wanted.no_vat else None
+
     def matches(row) -> bool:
+        if without is not None and row.id not in without:
+            return False
         if wanted.show in ("in", "out") and row.direction != wanted.show or wanted.show == "unpaid" and row.paid_date:
             return False
         if wanted.category and row.key != wanted.category:

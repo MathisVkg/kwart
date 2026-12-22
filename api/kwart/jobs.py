@@ -138,7 +138,7 @@ def run_next(now: datetime) -> bool:
         result = answer.get("result")
         if result:
             fields = result["fields"]
-            draft.extracted = {"kind": result["kind"], "summary": result["summary"], "places": result["places"],
+            draft.extracted = {"kind": result["kind"], "sides": result["sides"], "summary": result["summary"], "places": result["places"],
                                "insurance": result["insurance"], "paid": result["paid"],
                                "fields": {n: {"value": f["value"], "raw": f["raw"]} for n, f in fields.items()}}
             draft.flags = {n: {"status": f["status"], "reasons": f["reasons"]} for n, f in fields.items()}

@@ -22,7 +22,7 @@ from kwart.db import engine, open_db  # noqa: E402
 from kwart.models import AuditLog, Contact, Draft, Entry, EntryLine, ExtractionStat, User  # noqa: E402
 
 START = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
-TABLES = "audit_log, sessions, users, extraction_stats, drafts, entry_lines, entries, recurring_rules, contacts, company, vat_reminders"
+TABLES = "audit_log, sessions, users, extraction_stats, drafts, entry_lines, entries, recurring_rules, contacts, company, vat_reminders, vat_hints_seen"
 
 
 def empty():
@@ -136,7 +136,7 @@ class Reading(DocumentTest):
         self.assertEqual((fields["total"]["value"], fields["total"]["status"]), (114405, "ok"))
         self.assertEqual((fields["due_date"]["value"], fields["due_date"]["status"], fields["due_date"]["raw"]), ("2026-11-11", "calculated", "30 dagen"))
         self.assertEqual((fields["direction"]["value"], review["suggestions"]["vat_treatment"]), ("out", "belgium"))
-        self.assertEqual((review["questions"], review["pages"]), (["due_date"], 1))
+        self.assertEqual((review["questions"], review["pages"]), (["direction", "due_date"], 1))
         page, x, y, width, height = review["places"]["due_date"]
         self.assertTrue(page == 1 and 560 < x < 620 and 270 < y < 310 and 0 < width < 150 and 0 < height < 30, review["places"]["due_date"])
         image = self.client.get(f"/drafts/{review['id']}/pages/1")
@@ -210,12 +210,84 @@ class Reading(DocumentTest):
 
     def test_every_reason_has_a_key(self):
         import re
-        source = "".join((ROOT / f"api/kwart/extraction/{f}.py").read_text("utf-8") for f in ("rules", "ubl", "validate"))
-        said = set(re.findall(r'flag\("([^"]+)"\)', source)) | set(re.findall(r'\["([a-z][^"]+)"\]\)', source))
+        source = "".join((ROOT / f"api/kwart/extraction/{f}.py").read_text("utf-8") for f in ("parties", "rules", "ubl", "validate"))
+        said = set(re.findall(r'flag\("([^"]+)"\)', source)) | set(re.findall(r'\["([a-z][^"]+)"\]\)', source)) | {
+            "own company stands first", "own company not found", "nothing says who sent it", "signs contradict each other"}
         self.assertGreater(len(said), 15)
         unsure = {"no second sign for this name", "not certain", "own VAT number is not set, so this could be yours", "no clear title",
                   "words not found in the document"}
         self.assertEqual({s for s in said if job.reason(s) == "unsure"} - unsure, set())
+
+
+class Sides(DocumentTest):
+    """Spec 3.7: what depends on the answer to "Did you send this invoice, or receive it?"."""
+
+    CLIENT = {"party_name": "NORTHBRIDGE FACILITIES MANAGEMENT LIMITED", "vat_number": "GB987654321", "country": "GB"}
+
+    def party(self, side):
+        return {name: field["value"] for name, field in side["fields"].items()}
+
+    def stats(self):
+        with open_db() as db:
+            return {s.field: (s.status, s.changed) for s in db.scalars(select(ExtractionStat))}
+
+    def test_a_sale_like_the_three_real_ones(self):
+        review = self.read(samples.sale())
+        self.assertEqual((review["fields"]["direction"]["value"], review["fields"]["direction"]["status"]), ("in", "ok"))
+        self.assertNotIn("direction", review["questions"])
+        self.assertEqual({name: review["fields"][name]["value"] for name in self.CLIENT}, self.CLIENT)
+        self.assertEqual(review["suggestions"]["vat_treatment"], "outside_eu")
+        self.assertTrue(all(review["places"].get(name) for name in ("party_name", "vat_number")))
+        self.assertEqual(self.save(review).status_code, 201)
+        self.assertEqual(self.client.get("/overview").json()["figures"]["out"], 0)
+
+    def test_the_answer_changes_the_other_company(self):
+        german = ["Musterfirma Nirgendwo GmbH", "Phantasiestraße 3", "10115 Berlin", "Deutschland", f"USt-IdNr.: {samples.D3}"]
+        review = self.read(samples.sides(["Bill from", *german], ["Bill to", *samples.BRITISH]))   # the own company is nowhere
+        self.assertEqual((review["questions"][0], review["fields"]["direction"]["reasons"]), ("direction", ["own_missing"]))
+        self.assertEqual(self.party(review["sides"]["in"]), self.CLIENT)
+        self.assertEqual(self.party(review["sides"]["out"]), {"party_name": german[0], "vat_number": samples.D3, "country": "DE"})
+        self.assertEqual([review["sides"][one]["suggestions"]["vat_treatment"] for one in ("in", "out")], ["outside_eu", "reverse_charge_eu"])
+        self.assertEqual(self.save(review, confirmed=[]).json(), {"problem": "unconfirmed"})
+        sale = {"direction": "in", "name": self.CLIENT["party_name"], "vat_number": "GB987654321", "country": "GB", "vat_treatment": "outside_eu"}
+        self.assertEqual(self.save(review, confirmed=[], **sale).json(), {"problem": "unconfirmed"} if len(review["sides"]["in"]["questions"]) > 1 else {"id": 1})
+        self.save(review, confirmed=review["sides"]["in"]["questions"], **sale)
+        stats = self.stats()   # what was read for the chosen side was right, only the side was not
+        self.assertEqual((stats["direction"], stats["party_name"], stats["vat_number"]), (("flagged", True), ("ok", False), ("ok", False)))
+
+    def test_a_known_client_on_the_other_side(self):
+        first = self.read(samples.sale())
+        self.assertEqual(self.save(first, invoice_number="A-1").status_code, 201)
+        review = self.read(samples.purchase())   # clearly labelled, but this company has only ever been a client
+        self.assertEqual((review["questions"][0], review["fields"]["direction"]["value"], review["fields"]["direction"]["reasons"]), ("direction", "out", ["known_side"]))
+        self.assertEqual(self.client.get("/drafts").json()[0]["questions"], len(review["questions"]))
+        self.assertEqual(self.save(review, confirmed=[one for one in review["questions"] if one != "direction"], invoice_number="A-2").json(), {"problem": "unconfirmed"})
+        self.assertIsNone(review["sides"]["out"]["suggestions"]["category"])   # what a sale used says nothing about an expense
+        self.assertEqual(self.save(review, invoice_number="A-2").status_code, 201)
+        again = self.read(samples.purchase() + b"\n% 2")   # now it's on both sides
+        self.assertNotIn("direction", again["questions"])
+
+    def test_treatment_of_a_sale(self):
+        clients = {
+            "BE": (["Atelier Fictif SRL", "1000 Bruxelles", "Belgique"], "belgium"), "FR": (["Atelier du Mirage SARL", "75002 Paris", "France"], "reverse_charge_eu"),
+            "GB": (samples.BRITISH, "outside_eu"), "CH": (["Helvetia Fiction AG", "8001 Zürich", "Switzerland"], "outside_eu"),
+            "US": (["Imaginary Works Inc", "1 Nowhere Plaza", "New York", "United States"], "outside_eu")}
+        for country, (client, treatment) in clients.items():
+            with self.subTest(country=country):
+                review = self.read(samples.sides(["BILL FROM:", *samples.OWN_BLOCK], ["BILL TO:", *client]))
+                self.assertEqual((review["fields"]["direction"]["value"], review["fields"]["country"]["value"]), ("in", country))
+                self.assertEqual(review["suggestions"]["vat_treatment"], treatment)
+
+    def test_a_document_read_before_the_update(self):
+        """Its extraction has no sides yet: it still opens and can be saved."""
+        review = self.read(samples.sale())
+        with open_db() as db:
+            draft = db.get(Draft, review["id"])
+            draft.extracted = {name: value for name, value in draft.extracted.items() if name != "sides"}
+            db.commit()
+        again = self.client.get(f"/drafts/{review['id']}").json()
+        self.assertEqual((again["fields"]["party_name"]["value"], again["questions"]), (self.CLIENT["party_name"], review["questions"]))
+        self.assertEqual(self.save(again).status_code, 201)
 
 
 class Saving(DocumentTest):
@@ -251,7 +323,7 @@ class Saving(DocumentTest):
 
     def test_changing_a_field_answers_its_question(self):
         review = self.read(samples.sample_2())
-        self.assertEqual(self.save(review, confirmed=[], due_date="2026-11-30").status_code, 201)
+        self.assertEqual(self.save(review, confirmed=["direction"], due_date="2026-11-30").status_code, 201)
         self.assertEqual(self.stored()[2]["due_date"], ("calculated", True))
 
     def test_credit_note_is_negative(self):
@@ -282,7 +354,7 @@ class Saving(DocumentTest):
         review = self.read(samples.sample_1(), "again.pdf")
         row = self.client.get("/drafts").json()[0]
         known = {"kind": "entry", "id": entry.id, "date": "2026-11-05", "total": 151311}
-        self.assertEqual((row["state"], row["same_file"], row["questions"]), ("ready", known | {"reason": "file"}, 1))
+        self.assertEqual((row["state"], row["same_file"], row["questions"]), ("ready", known | {"reason": "file"}, 2))
         self.assertEqual(review["duplicate"], known | {"reason": "number"})
         self.assertEqual(self.save(review).json(), {"problem": "duplicate", "duplicate": review["duplicate"]})
         self.assertEqual(self.save(review, duplicate_ok=True).status_code, 201)
@@ -305,7 +377,7 @@ class Saving(DocumentTest):
                 first, second = self.read(one), self.read(other)
                 self.assertNotEqual(first["fields"]["invoice_number"]["value"], second["fields"]["invoice_number"]["value"])
                 for _ in range(2):   # while both wait, and once the first is an entry
-                    self.assertTrue(all(row["same_file"] is None and row["questions"] == 0 for row in self.client.get("/drafts").json()))
+                    self.assertTrue(all(row["same_file"] is None and row["questions"] == 1 for row in self.client.get("/drafts").json()))
                     self.assertIsNone(self.client.get(f"/drafts/{second['id']}").json()["duplicate"])
                     self.save(first)
                 self.assertEqual(self.save(second).status_code, 201)

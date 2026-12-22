@@ -103,6 +103,10 @@ _COUNTRIES = {
 _CURRENCIES = {"EUR": r"€|\beur\b|\beuros?\b", "USD": r"\$|\busd\b", "GBP": r"£|\bgbp\b", "CHF": r"\bchf\b"}
 
 
+# The head of a table of items
+TABLE = re.compile(r"^\W*(?:description|omschrijving|beschreibung|designation|qty|quantity|aantal|menge|quantite|amount|montant|bedrag|betrag|unit price)\b")
+
+
 def is_own_vat(vat: str, ctx: Context) -> bool:
     """Whatever the format: with or without country letters, dots, spaces or leading zero."""
     own = re.sub(r"[^A-Z0-9]", "", ctx.own.vat.upper())
@@ -207,9 +211,12 @@ def _distinct(found: list[Found]) -> dict:
     return values
 
 
-def extract_rules(doc: Document, ctx: Context) -> Extraction:
+def extract_rules(doc: Document, ctx: Context, side: str | None = None) -> Extraction:
+    """With a side, "in" or "out", the other company is the one that fits it, whatever the document says."""
+    from .parties import put_parties   # it needs the patterns above
+
     out = Extraction()
-    _parties(doc, ctx, out)
+    put_parties(doc, ctx, out, side)
     _type(doc, out)
     _invoice_number(doc, out)
     _dates(doc, out)
@@ -221,9 +228,10 @@ def extract_rules(doc: Document, ctx: Context) -> Extraction:
 
 # --- Parties ---------------------------------------------------------------
 
-def other_vat_numbers(doc: Document, ctx: Context) -> dict[str, Found]:
-    """Every distinct VAT number except the own one."""
-    return _distinct([f for line in doc.lines for c in line.cells for f in find_vat(c.text) if not is_own_vat(f.value, ctx)])
+def other_vat_numbers(doc: Document, ctx: Context, skip: set = frozenset()) -> dict[str, Found]:
+    """Every distinct VAT number except the own one, and those in the cells to skip."""
+    return _distinct([f for i, line in enumerate(doc.lines) for j, c in enumerate(line.cells) if (i, j) not in skip
+                      for f in find_vat(c.text) if not is_own_vat(f.value, ctx)])
 
 
 def own_block(doc: Document, ctx: Context) -> set[tuple[int, int]]:
@@ -257,33 +265,6 @@ def name_confirmed(doc: Document, name: str, vat_line: int | None, skip: set = f
     return len(places) >= 2 or (vat_line is not None and any(vat_line - 4 <= i <= vat_line for i in places))
 
 
-def _parties(doc: Document, ctx: Context, out: Extraction) -> None:
-    numbers = other_vat_numbers(doc, ctx)
-    if numbers:
-        value, first = next(iter(numbers.items()))
-        out["vat_number"] = Field(value, first.raw)
-        out["country"] = Field(vat_country(value))
-        if len(numbers) > 1:
-            out["vat_number"].flag("several VAT numbers in the document")
-            if len({vat_country(v) for v in numbers}) > 1:
-                out["country"].flag("several VAT numbers in the document")
-        elif not ctx.own.vat:
-            out["vat_number"].flag("own VAT number is not set, so this could be yours")
-    else:
-        named = named_countries(doc.text)
-        foreign = [c for c in named if c != "BE"]
-        if named:
-            out["country"] = Field((foreign or named)[0])
-            if len(foreign) != 1:
-                out["country"].flag("not certain")
-
-    name, confirmed = choose_name(doc, ctx, out["vat_number"].value)
-    if name:
-        out["party_name"] = Field(name, name)
-        if not confirmed:
-            out["party_name"].flag("no second sign for this name")
-
-
 def _top_names(doc: Document, skip: set, ctx: Context) -> list[str]:
     """Cells near the top that could be a name: the way a document usually starts."""
     names = []
@@ -292,15 +273,15 @@ def _top_names(doc: Document, skip: set, ctx: Context) -> list[str]:
             folded = fold(cell.text)
             if (i, j) in skip or is_stamp(cell.text) or is_own_name(cell.text, ctx) or sum(c.isalpha() for c in folded) < 3 or len(cell.text) > 60:
                 continue
-            if _BILL.search(folded) or _CREDIT.search(folded) or _RECEIPT.search(folded) or re.search(r"[\d:@/]", cell.text):
+            if _BILL.search(folded) or _CREDIT.search(folded) or TABLE.search(folded) or _RECEIPT.search(folded) or re.search(r"[\d:@/]", cell.text):
                 return names   # the title or the details: a name on top stands before them
             names.append(cell.text)
     return names
 
 
-def choose_name(doc: Document, ctx: Context, vat: str | None) -> tuple[str | None, bool]:
+def choose_name(doc: Document, ctx: Context, vat: str | None, skip: set | None = None) -> tuple[str | None, bool]:
     """(name, whether a second sign confirms it). Never a cell of the own company's block."""
-    skip = own_block(doc, ctx)
+    skip = own_block(doc, ctx) if skip is None else skip
     vat_line = vat_line_of(doc, vat) if vat else None
     legal = []
     for i, line in enumerate(doc.lines):
@@ -400,7 +381,8 @@ def month_first(doc: Document, country: str | None) -> bool | None:
 
 
 def _dates(doc: Document, out: Extraction) -> None:
-    order = month_first(doc, out["country"].value)
+    # The one who sends it writes the dates: the own company is Belgian.
+    order = month_first(doc, "BE" if out.direction.value == "in" else out["country"].value)
 
     def find(text: str) -> list[Found]:
         return find_dates(text, order)

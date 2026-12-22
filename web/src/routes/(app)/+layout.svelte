@@ -4,6 +4,7 @@
 	import Logo from '#lib/components/Logo.svelte';
 	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 	import { t } from '#lib/i18n/index.ts';
+	import { vatAddress } from '#lib/vat.ts';
 
 	let { data, children } = $props();
 	let menu = $state<HTMLElement>()!;
@@ -17,6 +18,9 @@
 		const here = path === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(path);
 		return here ? 'page' : undefined;
 	};
+
+	/** VAT opens on the quarter that the overview shows. */
+	const to = (path: string) => (path === '/vat' && page.url.pathname === '/' ? vatAddress(page.url.searchParams.get('quarter')) : path);
 
 	// On a phone, a review fills the screen.
 	const review = $derived(page.route.id === '/(app)/add/[id]');
@@ -42,7 +46,7 @@
 	<a class="home" href="/" aria-label={t('nav.home')}><Logo /></a>
 	<nav class="tabs" aria-label={t('nav.main')}>
 		{#each desktop as { path, label } (path)}
-			<a href={path} data-label={label} aria-current={current(path)}>{label}</a>
+			<a href={to(path)} data-label={label} aria-current={current(path)}>{label}</a>
 		{/each}
 	</nav>
 	<div class="actions">
@@ -73,7 +77,7 @@
 
 <nav class={["bar", { review }]} aria-label={t('nav.main')}>
 	{#each phone as { path, label, icon } (path)}
-		<a href={path} aria-current={current(path)}><Icon name={icon} />{label}</a>
+		<a href={to(path)} aria-current={current(path)}><Icon name={icon} />{label}</a>
 	{/each}
 </nav>
 

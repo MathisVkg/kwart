@@ -217,13 +217,38 @@ class Contacts(EntryTest):
         self.change(one, vat_number=HALDEN, name="Motorent SA")   # and back: nothing is left of the other one
         self.assertEqual([c["name"] for c in self.contacts()], ["Motorent SA"])
 
-    def test_a_small_correction_does_not_change_what_is_remembered(self):
+    def remembered(self):
+        return {name: self.contacts()[0][name] for name in ("category", "vat_treatment", "deductible")}
+
+    def test_only_the_latest_entry_is_remembered(self):
         old = self.add(category="hardware")
         self.add(category="car_fuel")
         self.change(old, category="hardware", note="x")
         self.assertEqual(self.contacts()[0]["category"], "car_fuel")
         self.change(old, category="other", note="x")
-        self.assertEqual(self.contacts()[0]["category"], "other")
+        self.assertEqual(self.contacts()[0]["category"], "car_fuel")
+
+    def test_a_correction_and_a_deletion_correct_the_next_proposal(self):
+        self.add(category="hardware", lines=[(10000, 2100, 2100, 10000)])
+        wrong = self.add(category="insurance", vat_treatment="exempt", lines=[(10000, 2100, 2100, 0)])
+        self.assertEqual(self.remembered(), {"category": "insurance", "vat_treatment": "exempt", "deductible": 0})
+        self.change(wrong, category="car_fuel", lines=[(10000, 2100, 2100, 5000), (900, 0, 0, 0)])
+        self.assertEqual(self.remembered(), {"category": "car_fuel", "vat_treatment": "belgium", "deductible": 5000})
+        self.assertEqual(self.client.get("/overview").json()["figures"]["vat_deductible"], 2100 + 1050)
+        self.delete(wrong)
+        self.assertEqual(self.remembered(), {"category": "hardware", "vat_treatment": "belgium", "deductible": 10000})
+        self.assertEqual(self.client.post(f"/entries/{wrong}/restore", json={}).status_code, 204)
+        self.assertEqual(self.remembered()["category"], "car_fuel")
+
+    def test_nothing_is_remembered_without_an_entry(self):
+        self.delete(self.add())
+        self.assertEqual(self.remembered(), {"category": None, "vat_treatment": None, "deductible": None})
+
+    def test_an_entry_that_moves_to_another_contact(self):
+        self.add(category="hardware")
+        moved = self.add(category="car_fuel")
+        self.change(moved, name="Zeta Fictif", category="car_fuel")
+        self.assertEqual([(c["name"], c["category"]) for c in self.contacts()], [("Motorent Éclair", "hardware"), ("Zeta Fictif", "car_fuel")])
 
 
 class Finding(EntryTest):

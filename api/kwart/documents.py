@@ -10,7 +10,7 @@ from . import entries, files, jobs
 from .crypto import file_hash, invoice_number_hash, vat_hash
 from .entries import NewEntry, Problem, entry_with_file, find_contact, hash_name, known, same_invoice
 from .extraction.parse import EU, half_up, normalise_vat, vat_check
-from .models import AuditLog, Category, Company, Contact, Draft, ExtractionStat
+from .models import AuditLog, Company, Contact, Draft, ExtractionStat
 
 LASTS = timedelta(hours=24)
 MAX_WAITING = 50
@@ -19,6 +19,7 @@ BUSY = ("waiting", "reading", "recognising")
 FIELDS = ("direction", "party_name", "vat_number", "country", "doc_type", "invoice_number", "invoice_date", "due_date",
           "vat_lines", "total", "currency")
 ASKED = ("flagged", "calculated")
+PARTY = ("party_name", "vat_number", "country")   # another company for money in than for money out
 OPTIONAL = ("invoice_number", "vat_number", "due_date", "country")   # an entry can do without, once the user says so
 
 
@@ -148,12 +149,29 @@ def discard_all(db: Db, numbers: list[int], ip: str | None, now: datetime) -> No
 
 # --- Showing ----------------------------------------------------------------
 
-def _value(draft: Draft, name: str):
-    return draft.extracted.get("fields", {}).get(name, {}).get("value")
+def _side(draft: Draft) -> str:
+    """What was read: money in or out."""
+    return draft.extracted.get("fields", {}).get("direction", {}).get("value") or "out"
 
 
-def _status(draft: Draft, name: str) -> str:
-    return draft.flags.get(name, {}).get("status", "missing")
+def _read(draft: Draft, name: str, side: str | None = None) -> dict:
+    """What was read for a field. The other company depends on the side: on who sent the document."""
+    found = draft.extracted.get("sides", {}).get(side or _side(draft), {}).get(name)   # older drafts have none
+    return found or draft.extracted.get("fields", {}).get(name, {}) | draft.flags.get(name, {})
+
+
+def _value(draft: Draft, name: str, side: str | None = None):
+    return _read(draft, name, side).get("value")
+
+
+def _status(draft: Draft, name: str, side: str | None = None) -> str:
+    return _read(draft, name, side).get("status", "missing")
+
+
+def _other_side(db: Db, draft: Draft) -> bool:
+    """The document says one side, and this contact has always been on the other one."""
+    side, contact = _side(draft), _contact(db, draft)
+    return contact is not None and _value(draft, "direction") is not None and entries.sides_of(db, contact.id) == {"out" if side == "in" else "in"}
 
 
 def wrong_currency(draft: Draft) -> bool:
@@ -161,10 +179,10 @@ def wrong_currency(draft: Draft) -> bool:
     return _value(draft, "currency") not in (None, "EUR") and "several_currencies" not in draft.flags["currency"]["reasons"]
 
 
-def _to_ask(draft: Draft, name: str) -> bool:
-    if _value(draft, name) is None:   # an entry is in euros, so that is asked too when nothing says it
-        return name in OPTIONAL or name == "currency"
-    return _status(draft, name) in ASKED and not (name == "currency" and wrong_currency(draft))
+def _to_ask(draft: Draft, name: str, side: str) -> bool:
+    if _value(draft, name, side) is None:   # the side and the euro are asked too when nothing says them
+        return name in OPTIONAL or name in ("direction", "currency")
+    return _status(draft, name, side) in ASKED and not (name == "currency" and wrong_currency(draft))
 
 
 def proposed_payment(draft: Draft, now: datetime) -> str | None:
@@ -173,8 +191,10 @@ def proposed_payment(draft: Draft, now: datetime) -> str | None:
     return issued if draft.extracted.get("paid") and issued and issued <= jobs.today(now) else None
 
 
-def questions(draft: Draft, contact: Contact | None, now: datetime) -> list[str]:
-    asked = [name for name in FIELDS if _to_ask(draft, name)]
+def questions(db: Db, draft: Draft, side: str, now: datetime) -> list[str]:
+    """In the order they are asked. The direction comes first: the name and the treatment depend on it."""
+    contact = _contact(db, draft, side)
+    asked = [name for name in FIELDS if _to_ask(draft, name, side) or name == "direction" and _other_side(db, draft)]
     if proposed_payment(draft, now):
         asked.append("paid_date")
     # What was chosen before for this contact isn't asked again.
@@ -182,12 +202,12 @@ def questions(draft: Draft, contact: Contact | None, now: datetime) -> list[str]
     return [*asked, "vat_treatment"] if exempt else asked
 
 
-def _contact(db: Db, draft: Draft) -> Contact | None:
-    return find_contact(db, _value(draft, "vat_number"), _value(draft, "party_name"))
+def _contact(db: Db, draft: Draft, side: str | None = None) -> Contact | None:
+    return find_contact(db, _value(draft, "vat_number", side), _value(draft, "party_name", side))
 
 
-def _read_duplicate(db: Db, draft: Draft, drafts: list[Draft]) -> dict | None:
-    return _duplicate(db, draft, drafts, _value(draft, "vat_number"), _value(draft, "party_name"), _value(draft, "invoice_number"))
+def _read_duplicate(db: Db, draft: Draft, drafts: list[Draft], side: str | None = None) -> dict | None:
+    return _duplicate(db, draft, drafts, _value(draft, "vat_number", side), _value(draft, "party_name", side), _value(draft, "invoice_number"))
 
 
 def waiting_list(db: Db, now: datetime) -> list[dict]:
@@ -196,18 +216,20 @@ def waiting_list(db: Db, now: datetime) -> list[dict]:
         "id": d.id, "name": d.file_name, "state": d.state, "problem": d.problem, "source": d.source,
         "supplier": _value(d, "party_name"), "total": _value(d, "total"), "credit": _value(d, "doc_type") == "credit_note",
         "currency": _value(d, "currency"),
-        "questions": 0 if wrong_currency(d) else len(questions(d, _contact(db, d), now)) + (_read_duplicate(db, d, drafts) is not None),
+        "questions": 0 if wrong_currency(d) else len(questions(db, d, _side(d), now)) + (_read_duplicate(db, d, drafts) is not None),
         "same_file": _same_file(db, d, drafts),
         "available": files.exists(d.file_ref),
     } for d in drafts]
 
 
-def suggest_treatment(draft: Draft) -> str:
+def suggest_treatment(draft: Draft, side: str) -> str:
     if draft.extracted.get("insurance"):
         return "exempt"
-    country, lines = _value(draft, "country"), _value(draft, "vat_lines") or []
+    country, lines = _value(draft, "country", side), _value(draft, "vat_lines") or []
     charged = any(vat for _, _, vat in lines)
-    belgian = country in (None, "BE") or (_value(draft, "vat_number") or "").startswith("BE")
+    belgian = country in (None, "BE") or (_value(draft, "vat_number", side) or "").startswith("BE")
+    if side == "in" and charged:
+        return "belgium"   # the own company only charges Belgian VAT
     if not charged and (_value(draft, "reverse_charge") or (not belgian and country in EU)):
         return "reverse_charge_eu"
     if belgian:
@@ -216,23 +238,43 @@ def suggest_treatment(draft: Draft) -> str:
     return "exempt" if charged else "outside_eu"
 
 
+def _side_review(db: Db, draft: Draft, side: str, drafts: list[Draft], now: datetime) -> dict:
+    """What depends on the answer to "Did you send this invoice, or receive it?"."""
+    contact = _contact(db, draft, side)
+    # What is remembered from the other side says nothing about this one.
+    memory = entries.memory(db, contact if contact and side in entries.sides_of(db, contact.id) else None)
+    places = draft.extracted.get("places", {})
+    return {
+        "fields": {name: _shown(draft, name, side) for name in PARTY},
+        "places": {name: places.get(f"{side}.{name}", places.get(name) if side == _side(draft) else None) for name in PARTY},
+        "questions": questions(db, draft, side, now),
+        "suggestions": {"category": memory["category"], "vat_treatment": memory["vat_treatment"] or suggest_treatment(draft, side),
+                        "deductible": memory["deductible"]},
+        "duplicate": _read_duplicate(db, draft, drafts, side),
+    }
+
+
+def _shown(draft: Draft, name: str, side: str) -> dict:
+    found = _read(draft, name, side)
+    return {"value": found.get("value"), "raw": found.get("raw", ""), "status": found.get("status", "missing"), "reasons": found.get("reasons", [])}
+
+
 def review(db: Db, number: int, now: datetime) -> dict:
     draft = open_draft(db, number, now)
     if draft.state in BUSY:
         raise Problem("busy", 409)
-    contact = _contact(db, draft)
-    category = contact and db.scalar(select(Category.key).where(Category.id == contact.default_category_id))
-    treatment = (contact and contact.default_vat_treatment) or suggest_treatment(draft)
-    fields, here = draft.extracted.get("fields", {}), files.exists(draft.file_ref)
+    side, here, drafts = _side(draft), files.exists(draft.file_ref), _live_drafts(db, now)
+    fields = {name: _shown(draft, name, side) for name in FIELDS}
+    if _other_side(db, draft):
+        fields["direction"] |= {"status": "flagged", "reasons": ["known_side"]}
+    sides = {one: _side_review(db, draft, one, drafts, now) for one in ("in", "out")}
+    places = {name: place for name, place in draft.extracted.get("places", {}).items() if "." not in name}
     return {
         "id": draft.id, "name": draft.file_name, "state": draft.state, "problem": draft.problem, "source": draft.source,
-        "available": here, "pages": draft.pages if here else 0,
-        "summary": draft.extracted.get("summary"), "places": draft.extracted.get("places", {}),
-        "fields": {name: {"value": _value(draft, name), "raw": fields.get(name, {}).get("raw", ""), "status": _status(draft, name),
-                          "reasons": draft.flags.get(name, {}).get("reasons", [])} for name in FIELDS},
-        "questions": questions(draft, contact, now), "paid_date": proposed_payment(draft, now), "wrong_currency": _value(draft, "currency") if wrong_currency(draft) else None,
-        "suggestions": {"category": category, "vat_treatment": treatment, "deductible": contact and contact.default_deductible_bp},
-        "duplicate": _read_duplicate(db, draft, _live_drafts(db, now)),
+        "available": here, "pages": draft.pages if here else 0, "summary": draft.extracted.get("summary"), "places": places, "fields": fields,
+        # As it was read, and for each side what depends on it.
+        **{name: sides[side][name] for name in ("questions", "suggestions", "duplicate")}, "sides": sides,
+        "paid_date": proposed_payment(draft, now), "wrong_currency": _value(draft, "currency") if wrong_currency(draft) else None,
         "categories": entries.categories(db),
     }
 
@@ -266,7 +308,7 @@ def _changed(draft: Draft, new: NewEntry) -> dict[str, bool]:
         "invoice_date": new.invoice_date.isoformat(), "due_date": new.due_date and new.due_date.isoformat(),
         "vat_lines": sorted([x.net, x.rate, x.vat] for x in new.lines), "total": new.total,
     }
-    read = {name: _value(draft, name) for name in final}
+    read = {name: _value(draft, name, new.direction) for name in final}
     for name in ("party_name", "invoice_number"):
         read[name] = read[name] and " ".join(read[name].split())
     read["vat_lines"] = sorted(read["vat_lines"] or [])
@@ -290,7 +332,8 @@ def save(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) -> i
     changed = _changed(draft, new)
     paid = new.paid_date and new.paid_date.isoformat()
     changed_too = {**changed, "currency": False, "vat_treatment": new.vat_treatment != "exempt", "paid_date": paid != proposed_payment(draft, now)}
-    if [name for name in questions(draft, _contact(db, draft), now) if name not in new.confirmed and not changed_too[name]]:
+    asked = questions(db, draft, new.direction, now)
+    if [name for name in asked if name not in new.confirmed and not changed_too[name]]:
         raise Problem("unconfirmed")
     category = entries.check(db, new, now)
     same = _duplicate(db, draft, _live_drafts(db, now), new.vat_number, new.name, new.invoice_number)
@@ -298,7 +341,10 @@ def save(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) -> i
         raise Problem("duplicate", 409, duplicate=same)
     entry = entries.add(db, new, category, ip, now, draft.source, draft.file_hash)
     kind = "photo" if draft.extracted.get("kind") == "scan" else draft.source   # a scanned PDF is read like a photo
-    db.add_all(ExtractionStat(entry_id=entry.id, input_type=kind, field=name, status=_status(draft, name), changed=changed[name])
+    status = {name: _status(draft, name, new.direction) for name in FIELDS}
+    if "direction" in asked and status["direction"] == "ok":
+        status["direction"] = "flagged"   # it was asked because of the contact
+    db.add_all(ExtractionStat(entry_id=entry.id, input_type=kind, field=name, status=status[name], changed=changed[name])
                for name in FIELDS)
     ref = draft.file_ref
     db.delete(draft)

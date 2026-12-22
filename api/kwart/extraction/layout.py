@@ -39,7 +39,7 @@ def _line(row: list[Word]) -> Line:
             run = []
         run.append(word)
     cells.append(_cell(run))
-    return Line(tuple(cells))
+    return Line(tuple(cells), min(w.top for w in row), max(w.bottom for w in row))
 
 
 # Some till systems space out the characters of an amount: "1 2 . 5 0".

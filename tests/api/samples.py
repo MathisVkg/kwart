@@ -304,3 +304,36 @@ def bare_receipt():   # no number, no VAT number, no country, no due date
         (60, 140, 9, "Carnet"), (240, 140, 9, "12,10"), (60, 170, 10, "TOTAL"), (240, 170, 10, "12,10 €"),
         (60, 190, 9, "TVA 21 %  sur 10,00 €"), (240, 190, 9, "2,10 €"),
     ], 340, 480)
+
+
+# --- Who sent it, who received it (spec 3.7) --------------------------------
+
+OWN_BARE = f"{OWN_VAT[2:6]}.{OWN_VAT[6:9]}.{OWN_VAT[9:]}"
+OWN_BLOCK = ["VOORBEELD STUDIO", "Rue Inventée 12", "1000 Brussels", "+32 2 555 01 02", f"VAT ID: {OWN_BARE}"]
+BRITISH = ["NORTHBRIDGE FACILITIES", "MANAGEMENT LIMITED", "14 Nowhere Street", "Leeds LS1 4ZZ", "United Kingdom", "Company No: 09123456", "VAT ID: 987654321"]
+
+
+def column(x, y, lines, size=10):
+    return [(x, y + 14 * i, size, line) for i, line in enumerate(lines)]
+
+
+def amounts_without_vat(y=300, net="2,400.00"):
+    return [(50, y, 10, "Description"), (450, y, 10, "Amount"), (50, y + 16, 10, "Consulting, November"), (450, y + 16, 10, f"€ {net}"),
+            (330, y + 60, 10, "Subtotal"), (450, y + 60, 10, f"€ {net}"), (330, y + 76, 11, "Total due"), (450, y + 76, 11, f"€ {net}")]
+
+
+def sides(left, right, y=100, details=("Invoice number: S-2026-014", "Invoice date: 30/11/2026", "Due date: 30/12/2026"), title="INVOICE", more=()):
+    """An invoice without VAT, with two blocks of lines next to each other."""
+    return pdf([(50, 60, 18, title), *column(50, y, left), *column(330, y, right), *column(50, 236, details), *amounts_without_vat(), *more])
+
+
+def sale(swapped=False):
+    """The layout that was read the wrong way round: "BILL FROM" with the own company, "BILL TO" with a British one."""
+    left, right = ["BILL FROM:", *OWN_BLOCK], ["BILL TO:", *BRITISH]
+    return sides(right, left) if swapped else sides(left, right)
+
+
+def purchase(swapped=False):
+    """The same layout, the other way round: the British company sends it."""
+    left, right = ["BILL FROM:", *BRITISH], ["BILL TO:", *OWN_BLOCK]
+    return sides(right, left) if swapped else sides(left, right)
