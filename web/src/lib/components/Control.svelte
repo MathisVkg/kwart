@@ -1,7 +1,9 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+	import type { HTMLInputAttributes } from 'svelte/elements';
 	import { t } from '#lib/i18n/index.ts';
 
-	/** One field of the review: a text or a choice, with the words it was read from under it. */
+	/** One field of an entry: a text or a choice, with a note under it, such as the words it was read from. */
 	interface Props {
 		id: string;
 		label: string;
@@ -20,11 +22,16 @@
 		onfocus?: () => void;
 		onchange?: () => void;
 		oninput?: () => void;
+		/** Several lines of text. */
+		multiline?: boolean;
+		/** For a field that suggests values, with the suggestions as children. */
+		extra?: HTMLInputAttributes;
+		children?: Snippet;
 	}
 
 	let {
 		id, label, value = $bindable(), options, note, onnote, missing = false, wrong = false, numeric = false, placeholder, maxlength = 200,
-		onfocus, onchange, oninput
+		onfocus, onchange, oninput, multiline = false, extra, children
 	}: Props = $props();
 
 	const notFound = $derived(missing && !value.trim());
@@ -46,9 +53,12 @@
 			{#if !options.some((option) => option.value === '')}<option value="" hidden>{t('review.choose')}</option>{/if}
 			{#each options as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 		</select>
+	{:else if multiline}
+		<textarea bind:value {...attributes} {maxlength} rows="2"></textarea>
 	{:else}
-		<input bind:value {...attributes} {placeholder} {maxlength} inputmode={numeric ? 'decimal' : undefined} autocomplete="off" />
+		<input bind:value {...attributes} {...extra} {placeholder} {maxlength} inputmode={numeric ? 'decimal' : undefined} autocomplete="off" />
 	{/if}
+	{@render children?.()}
 	{#if shown}
 		<p id="{id}-note">
 			{#if onnote && !notFound}<button type="button" class="link" onclick={onnote}>{shown}</button>{:else}{shown}{/if}
@@ -58,6 +68,7 @@
 
 <style>
 	.control {
+		position: relative;
 		display: grid;
 		align-content: start;
 		min-width: 0;
@@ -83,11 +94,8 @@
 		text-underline-offset: 2px;
 	}
 
-	.link:hover {
-		color: var(--text);
-	}
-
 	input,
+	textarea,
 	select {
 		width: 100%;
 		min-width: 0;
@@ -102,7 +110,13 @@
 		text-overflow: ellipsis;
 	}
 
-	:is(input, select):focus-visible {
+	textarea {
+		resize: vertical;
+		font-weight: 400;
+		field-sizing: content;
+	}
+
+	:is(input, textarea, select):focus-visible {
 		outline-offset: 0;
 	}
 

@@ -22,6 +22,19 @@
 		U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* The header stays at the top, so nothing may scroll or get the focus under it. On a phone the menu is at the bottom. */
+:root {
+	--header: 87px;
+	scroll-padding-block: calc(var(--header) + 20px) 24px;
+}
+
+@media (max-width: 719px) {
+	:root {
+		--header: 63px;
+		scroll-padding-bottom: 116px;
+	}
+}
+
 *,
 *::before,
 *::after {
@@ -63,11 +76,12 @@ h2 {
 }
 
 a {
-	color: inherit;
+	color: var(--action);
 }
 
 button,
 input,
+textarea,
 select {
 	font: inherit;
 	letter-spacing: inherit;
@@ -129,12 +143,14 @@ select {
 	background: var(--panel);
 }
 
-/* Looks like a link, but sends a form. */
+/* Looks like a link, but does something here. */
 .link {
 	padding: 0.65rem 0;
 	border: 0;
 	background: none;
-	color: var(--text-muted);
+	color: var(--action);
+	text-decoration: underline;
+	text-underline-offset: 2px;
 	cursor: pointer;
 }
 
@@ -167,5 +183,32 @@ select {
 /* A page of the app: its title, then its content. */
 .page {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 1.1rem;
+}
+
+/* A question over the page. */
+dialog.small {
+	width: min(27rem, calc(100vw - 40px));
+	padding: 1.75rem;
+	border: 1px solid var(--line-strong);
+	border-radius: 18px;
+	background: var(--panel);
+	color: var(--text);
+}
+
+dialog.small::backdrop {
+	background: var(--bg);
+	opacity: 0.7;
+}
+
+dialog.small > p {
+	margin-top: 0.4rem;
+}
+
+dialog.small .choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.7rem;
+	margin-top: 1.3rem;
 }

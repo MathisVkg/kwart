@@ -1,36 +1,25 @@
 """From an uploaded file to an entry (spec 3): drafts, what to ask, saving, and correction tracking."""
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
-from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Integer, cast, distinct, func, select
 from sqlalchemy.orm import Session as Db
 
-from . import files, jobs
-from .crypto import file_hash, invoice_number_hash, name_hash, vat_hash
-from .extraction.parse import EU, fold, half_up, normalise_vat, vat_check
-from .extraction.rules import plain_name
-from .extraction.validate import TOLERANCE
-from .models import AuditLog, Category, Company, Contact, Draft, Entry, EntryLine, ExtractionStat
+from . import entries, files, jobs
+from .crypto import file_hash, invoice_number_hash, vat_hash
+from .entries import NewEntry, Problem, entry_with_file, find_contact, hash_name, known, same_invoice
+from .extraction.parse import EU, half_up, normalise_vat, vat_check
+from .models import AuditLog, Category, Company, Contact, Draft, ExtractionStat
 
 LASTS = timedelta(hours=24)
 MAX_WAITING = 50
-LIMIT = 10**11   # one billion euros, in cents
 BUSY = ("waiting", "reading", "recognising")
 # In the order of the questions. Reverse charge isn't here: it only leads to a VAT treatment.
 FIELDS = ("direction", "party_name", "vat_number", "country", "doc_type", "invoice_number", "invoice_date", "due_date",
           "vat_lines", "total", "currency")
 ASKED = ("flagged", "calculated")
 OPTIONAL = ("invoice_number", "vat_number", "due_date", "country")   # an entry can do without, once the user says so
-
-
-class Problem(Exception):
-    """Something the user can solve. The key of its text, and sometimes more."""
-
-    def __init__(self, key: str, status: int = 422, **more):
-        super().__init__(key)
-        self.key, self.status, self.more = key, status, more
 
 
 # --- Company ----------------------------------------------------------------
@@ -88,21 +77,8 @@ def receive(db: Db, ref: str, name: str, now: datetime) -> int:
     return draft.id
 
 
-def _live(entry_query):
-    return entry_query.where(Entry.deleted_at.is_(None)).order_by(Entry.id.desc()).limit(1)
-
-
-def _entry_with_file(db: Db, digest: bytes) -> Entry | None:
-    return db.scalar(_live(select(Entry).where(Entry.file_hash == digest)))
-
-
 def _live_drafts(db: Db, now: datetime) -> list[Draft]:
     return list(db.scalars(select(Draft).where(Draft.expires_at > now).order_by(Draft.id.desc())))
-
-
-def _known_entry(db: Db, entry: Entry, reason: str) -> dict:
-    total = db.scalar(select(func.sum(EntryLine.net_cents + EntryLine.vat_cents)).where(EntryLine.entry_id == entry.id))
-    return {"kind": "entry", "id": entry.id, "reason": reason, "date": entry.invoice_date.isoformat(), "total": int(total)}
 
 
 def _known_draft(draft: Draft, reason: str) -> dict:
@@ -117,21 +93,21 @@ def _same_party(draft: Draft, vat: str | None, name: str | None) -> bool:
     other = _value(draft, "vat_number")
     if vat and other:
         return normalise_vat(vat) == normalise_vat(other)
-    return bool(name and _value(draft, "party_name")) and _name_hash(name) == _name_hash(_value(draft, "party_name"))
+    return bool(name and _value(draft, "party_name")) and hash_name(name) == hash_name(_value(draft, "party_name"))
 
 
 def _same_file(db: Db, draft: Draft, drafts: list[Draft]) -> dict | None:
     """Byte for byte the same as an entry's document, or as one that was uploaded before it."""
-    if entry := _entry_with_file(db, draft.file_hash):
-        return _known_entry(db, entry, "file")
+    if entry := entry_with_file(db, draft.file_hash):
+        return known(db, entry, "file")
     first = [d for d in drafts if d.file_hash == draft.file_hash and d.id < draft.id]
     return _known_draft(first[-1], "file") if first else None
 
 
 def _duplicate(db: Db, draft: Draft, drafts: list[Draft], vat: str | None, name: str | None, number: str | None) -> dict | None:
     """The same file, or the same supplier and invoice number. Nothing else is ever a duplicate, however close it looks."""
-    if entry := _same_invoice(db, find_contact(db, vat, name), number):
-        return _known_entry(db, entry, "number")
+    if entry := same_invoice(db, find_contact(db, vat, name), number):
+        return known(db, entry, "number")
     for other in drafts if number else ():
         theirs = _value(other, "invoice_number")
         if other.id != draft.id and theirs and invoice_number_hash(theirs) == invoice_number_hash(number) and _same_party(other, vat, name):
@@ -186,8 +162,16 @@ def _to_ask(draft: Draft, name: str) -> bool:
     return _status(draft, name) in ASKED and not (name == "currency" and wrong_currency(draft))
 
 
-def questions(draft: Draft, contact: Contact | None) -> list[str]:
+def proposed_payment(draft: Draft, now: datetime) -> str | None:
+    """The document says it was paid by card or in cash, so probably on its own date."""
+    issued = _value(draft, "invoice_date")
+    return issued if draft.extracted.get("paid") and issued and issued <= jobs.today(now) else None
+
+
+def questions(draft: Draft, contact: Contact | None, now: datetime) -> list[str]:
     asked = [name for name in FIELDS if _to_ask(draft, name)]
+    if proposed_payment(draft, now):
+        asked.append("paid_date")
     # What was chosen before for this contact isn't asked again.
     exempt = draft.extracted.get("insurance") and not (contact and contact.default_vat_treatment)
     return [*asked, "vat_treatment"] if exempt else asked
@@ -206,25 +190,11 @@ def waiting_list(db: Db, now: datetime) -> list[dict]:
     return [{
         "id": d.id, "name": d.file_name, "state": d.state, "problem": d.problem, "source": d.source,
         "supplier": _value(d, "party_name"), "total": _value(d, "total"), "credit": _value(d, "doc_type") == "credit_note",
-        "currency": _value(d, "currency"), 
-        "questions": 0 if wrong_currency(d) else len(questions(d, _contact(db, d))) + (_read_duplicate(db, d, drafts) is not None),
+        "currency": _value(d, "currency"),
+        "questions": 0 if wrong_currency(d) else len(questions(d, _contact(db, d), now)) + (_read_duplicate(db, d, drafts) is not None),
         "same_file": _same_file(db, d, drafts),
         "available": files.exists(d.file_ref),
     } for d in drafts]
-
-
-def _name_hash(name: str) -> bytes:
-    return name_hash(plain_name(name) or " ".join(fold(name).split()))
-
-
-def find_contact(db: Db, vat: str | None, name: str | None) -> Contact | None:
-    """By VAT number, otherwise by name. A name that belongs to another VAT number isn't the same contact."""
-    if vat and (found := db.scalar(select(Contact).where(Contact.vat_number_hash == vat_hash(normalise_vat(vat))))):
-        return found
-    if not name:
-        return None
-    query = select(Contact).where(Contact.name_hash == _name_hash(name)).order_by(Contact.id.desc())
-    return db.scalar((query.where(Contact.vat_number_hash.is_(None)) if vat else query).limit(1))
 
 
 def suggest_treatment(draft: Draft) -> str:
@@ -241,12 +211,6 @@ def suggest_treatment(draft: Draft) -> str:
     return "exempt" if charged else "outside_eu"
 
 
-def _same_invoice(db: Db, contact: Contact | None, number: str | None) -> Entry | None:
-    if not contact or not number:
-        return None
-    return db.scalar(_live(select(Entry).where(Entry.contact_id == contact.id, Entry.invoice_number_hash == invoice_number_hash(number))))
-
-
 def review(db: Db, number: int, now: datetime) -> dict:
     draft = open_draft(db, number, now)
     if draft.state in BUSY:
@@ -261,10 +225,10 @@ def review(db: Db, number: int, now: datetime) -> dict:
         "summary": draft.extracted.get("summary"), "places": draft.extracted.get("places", {}),
         "fields": {name: {"value": _value(draft, name), "raw": fields.get(name, {}).get("raw", ""), "status": _status(draft, name),
                           "reasons": draft.flags.get(name, {}).get("reasons", [])} for name in FIELDS},
-        "questions": questions(draft, contact), "wrong_currency": _value(draft, "currency") if wrong_currency(draft) else None,
+        "questions": questions(draft, contact, now), "paid_date": proposed_payment(draft, now), "wrong_currency": _value(draft, "currency") if wrong_currency(draft) else None,
         "suggestions": {"category": category, "vat_treatment": treatment, "deductible": contact and contact.default_deductible_bp},
         "duplicate": _read_duplicate(db, draft, _live_drafts(db, now)),
-        "categories": [{"key": c.key, "deductible": c.default_deductible_bp} for c in db.scalars(select(Category).order_by(Category.id))],
+        "categories": entries.categories(db),
     }
 
 
@@ -288,38 +252,6 @@ def page_image(db: Db, number: int, page: int, now: datetime, large: bool = Fals
 
 
 # --- Saving -----------------------------------------------------------------
-
-class NewLine(BaseModel):
-    net: int = Field(strict=True, ge=-LIMIT, le=LIMIT)
-    rate: int = Field(strict=True, ge=0, le=10000)
-    vat: int = Field(strict=True, ge=-LIMIT, le=LIMIT)
-    deductible: int = Field(strict=True, ge=0, le=10000)
-
-
-class NewEntry(BaseModel):
-    """What the review screen sends. Amounts as printed: a credit note is made negative here."""
-
-    direction: str = Field(pattern="^(in|out)$")
-    type: str = Field(pattern="^(invoice|credit_note|receipt)$")
-    name: str = Field(min_length=1, max_length=200)
-    vat_number: str | None = Field(None, max_length=40)
-    country: str | None = Field(None, pattern="^[A-Z]{2}$")
-    invoice_number: str | None = Field(None, max_length=100)
-    invoice_date: date = Field(ge=date(2000, 1, 1), le=date(2100, 1, 1))
-    due_date: date | None = Field(None, ge=date(2000, 1, 1), le=date(2100, 1, 1))
-    category: str = Field(max_length=50)
-    vat_treatment: str = Field(pattern="^(belgium|reverse_charge_eu|outside_eu|exempt)$")
-    currency: str = Field(max_length=10)
-    lines: list[NewLine] = Field(min_length=1, max_length=20)
-    total: int = Field(strict=True, ge=0, le=LIMIT)
-    confirmed: list[str] = Field(default=[], max_length=20)
-    duplicate_ok: bool = False
-
-    @field_validator("name", "vat_number", "country", "invoice_number", mode="before")
-    @classmethod
-    def _trim(cls, value):
-        return (" ".join(value.split()) or None) if isinstance(value, str) else value
-
 
 def _changed(draft: Draft, new: NewEntry) -> dict[str, bool]:
     """Whether the user changed each field. Only this is kept, never the values."""
@@ -351,45 +283,18 @@ def save(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) -> i
     if new.currency != "EUR" or wrong_currency(draft):
         raise Problem("currency")
     changed = _changed(draft, new)
-    asked = questions(draft, _contact(db, draft))
-    changed_too = {**changed, "currency": False, "vat_treatment": new.vat_treatment != "exempt"}
-    if [name for name in asked if name not in new.confirmed and not changed_too[name]]:
+    paid = new.paid_date and new.paid_date.isoformat()
+    changed_too = {**changed, "currency": False, "vat_treatment": new.vat_treatment != "exempt", "paid_date": paid != proposed_payment(draft, now)}
+    if [name for name in questions(draft, _contact(db, draft), now) if name not in new.confirmed and not changed_too[name]]:
         raise Problem("unconfirmed")
-    if abs(sum(x.net + x.vat for x in new.lines) - new.total) > TOLERANCE:
-        raise Problem("sum")
-    category = db.scalar(select(Category).where(Category.key == new.category))
-    if category is None:
-        raise Problem("category")
-
-    contact = find_contact(db, new.vat_number, new.name)
+    category = entries.check(db, new, now)
     same = _duplicate(db, draft, _live_drafts(db, now), new.vat_number, new.name, new.invoice_number)
     if same and not new.duplicate_ok:
         raise Problem("duplicate", 409, duplicate=same)
-    if contact is None:
-        db.add(contact := Contact(name=new.name, name_hash=_name_hash(new.name)))
-    if new.vat_number and not contact.vat_number:
-        contact.vat_number = normalise_vat(new.vat_number)
-        contact.vat_number_hash = vat_hash(contact.vat_number)
-    contact.country = new.country or contact.country
-    contact.default_category_id, contact.default_vat_treatment = category.id, new.vat_treatment
-    if new.direction == "out":
-        contact.default_deductible_bp = max(new.lines, key=lambda x: abs(x.net)).deductible
-    db.flush()
-
-    sign = -1 if new.type == "credit_note" else 1
-    entry = Entry(
-        direction=new.direction, type=new.type, contact_id=contact.id, category_id=category.id, invoice_number=new.invoice_number,
-        invoice_number_hash=invoice_number_hash(new.invoice_number) if new.invoice_number else None, invoice_date=new.invoice_date,
-        due_date=new.due_date, vat_treatment=new.vat_treatment, source=draft.source, file_hash=draft.file_hash,
-    )
-    db.add(entry)
-    db.flush()
-    db.add_all(EntryLine(entry_id=entry.id, net_cents=sign * x.net, vat_rate_bp=x.rate, vat_cents=sign * x.vat, deductible_bp=x.deductible)
-               for x in new.lines)
+    entry = entries.add(db, new, category, ip, now, draft.source, draft.file_hash)
     kind = "photo" if draft.extracted.get("kind") == "scan" else draft.source   # a scanned PDF is read like a photo
     db.add_all(ExtractionStat(entry_id=entry.id, input_type=kind, field=name, status=_status(draft, name), changed=changed[name])
                for name in FIELDS)
-    db.add(AuditLog(event="entry_created", ip=ip, record_table="entries", record_id=entry.id))
     ref = draft.file_ref
     db.delete(draft)
     db.commit()
@@ -397,21 +302,7 @@ def save(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) -> i
     return entry.id
 
 
-# --- Entries and quality ----------------------------------------------------
-
-def show_entry(db: Db, number: int) -> dict:
-    entry = db.get(Entry, number)
-    if entry is None or entry.deleted_at:
-        raise Problem("gone", 404)
-    contact, category = db.get(Contact, entry.contact_id), db.get(Category, entry.category_id)
-    lines = db.scalars(select(EntryLine).where(EntryLine.entry_id == number).order_by(EntryLine.id)).all()
-    return {
-        "id": entry.id, "direction": entry.direction, "type": entry.type, "name": contact.name, "category": category.key,
-        "invoice_number": entry.invoice_number, "invoice_date": entry.invoice_date, "due_date": entry.due_date,
-        "vat_treatment": entry.vat_treatment, "saved": jobs.today(entry.created_at), "total": sum(x.net_cents + x.vat_cents for x in lines),
-        "lines": [{"net": x.net_cents, "rate": x.vat_rate_bp, "vat": x.vat_cents, "deductible": x.deductible_bp} for x in lines],
-    }
-
+# --- Quality ----------------------------------------------------
 
 def _share(part: int, whole: int) -> int:
     return half_up(part * 10000, whole) if whole else 0
@@ -419,14 +310,14 @@ def _share(part: int, whole: int) -> int:
 
 def quality(db: Db) -> list[dict]:
     """Per way of reading: how often the user had to correct (spec 3.5)."""
-    stats = ExtractionStat
+    stats, live = ExtractionStat, entries.live_stats()
     changed = func.sum(cast(stats.changed, Integer))
     silent = func.count().filter(stats.status == "ok", stats.changed)
     documents = {kind: count for kind, count in db.execute(
-        select(stats.input_type, func.count(distinct(stats.entry_id))).group_by(stats.input_type))}
+        select(stats.input_type, func.count(distinct(stats.entry_id))).where(live).group_by(stats.input_type))}
     fields: dict[str, list] = {kind: [] for kind in documents}
     for kind, name, count, wrong, unseen in db.execute(
-            select(stats.input_type, stats.field, func.count(), changed, silent).group_by(stats.input_type, stats.field)):
+            select(stats.input_type, stats.field, func.count(), changed, silent).where(live).group_by(stats.input_type, stats.field)):
         fields[kind].append((name, count, wrong, unseen))
     return [{
         "type": kind, "documents": documents[kind],

@@ -89,11 +89,51 @@
 	},
 	"entries": {
 		"title": "Entries",
+		"all": "All entries",
 		"empty": "No entries yet",
-		"emptyHelp": "Every invoice and receipt you save is listed here, by month.",
+		"emptyHelp": "Every invoice and receipt you save is listed here.",
 		"add": "Add a document",
-		"count": "Entries saved: {count}",
-		"countHelp": "The list by month comes in a later version."
+		"byHandInstead": "No document? Add it by hand",
+		"byHand": "Add by hand",
+		"in": "In",
+		"out": "Out",
+		"period": "Period",
+		"previous": "Previous: {period}",
+		"next": "Next: {period}",
+		"units": {
+			"month": "Month",
+			"quarter": "Quarter",
+			"year": "Year",
+			"all": "All"
+		},
+		"filter": "Filter",
+		"shows": {
+			"all": "All",
+			"in": "In",
+			"out": "Out",
+			"unpaid": "Not paid yet"
+		},
+		"anyCategory": "All categories",
+		"search": "Search",
+		"searchExample": "Name, note, number or amount",
+		"searchFailed": "The search didn't work. Check your connection and try again.",
+		"date": "Date",
+		"payment": "Payment",
+		"credit": "credit note",
+		"treatments": {
+			"reverse_charge_eu": "reverse charge",
+			"outside_eu": "outside EU",
+			"exempt": "exempt"
+		},
+		"saved": "Entry saved.",
+		"restored": "Entry restored.",
+		"deletedOne": "{name} deleted.",
+		"undo": "Undo",
+		"nothingThen": "No entries in this period",
+		"goToLatest": "Go to the latest ones: {period}",
+		"notFound": "Nothing found in this period",
+		"noneLikeThat": "No entries with this filter in this period",
+		"showAll": "Clear the search and the filters"
 	},
 	"add": {
 		"title": "Add a document",
@@ -129,7 +169,10 @@
 		"removeAllAsk": "Remove and erase these {count} documents?",
 		"removeYes": "Yes, erase",
 		"removeNo": "Keep",
-		"removed": "Removed and erased."
+		"removed": "Removed and erased.",
+		"noDocument": "No document?",
+		"byHand": "Enter it by hand",
+		"byHandShort": "Enter by hand"
 	},
 	"vat": {
 		"title": "VAT",
@@ -271,7 +314,8 @@
 		"addIt": "Add it",
 		"absent": "Kwart didn't find one. The entry can do without.",
 		"noCurrency": "The document doesn't say which currency it uses.",
-		"insurance": "Insurance is exempt, so there is no VAT to deduct."
+		"insurance": "Insurance is exempt, so there is no VAT to deduct.",
+		"paidAtOnce": "The document says it was paid by card or in cash."
 	},
 	"fields": {
 		"direction": "Money in or out",
@@ -286,7 +330,12 @@
 		"total": "Total",
 		"currency": "Currency",
 		"category": "Category",
-		"vat_treatment": "VAT treatment"
+		"vat_treatment": "VAT treatment",
+		"paid_date": "Paid on",
+		"note": "Note",
+		"source": "Source",
+		"created": "Added on",
+		"changed": "Changed on"
 	},
 	"types": {
 		"invoice": "Invoice",
@@ -322,7 +371,8 @@
 		"no_vat_number": "No VAT number on this document?",
 		"no_due_date": "No due date on this document?",
 		"no_country": "No country on this document?",
-		"vat_treatment": "Is this insurance, exempt from VAT?"
+		"vat_treatment": "Is this insurance, exempt from VAT?",
+		"paid_date": "Was it paid on {value}?"
 	},
 	"reasons": {
 		"calculated": "The document doesn't print this. Kwart worked it out.",
@@ -370,10 +420,97 @@
 		"name": "Type the name of your company.",
 		"vat": "This isn't a valid Belgian VAT number. Check the digits.",
 		"failed": "The file didn't arrive. Check your connection and try again.",
-		"invalid": "Check the fields: one of them has a value Kwart can't use."
+		"invalid": "Check the fields: one of them has a value Kwart can't use.",
+		"paid_future": "The paid date can't be in the future.",
+		"erased": "This entry was erased for good."
 	},
 	"entry": {
-		"saved": "Saved on {date}",
-		"none": "None"
+		"none": "None",
+		"never": "Not changed",
+		"back": "Back to the list",
+		"edit": "Edit",
+		"delete": "Delete",
+		"deleteAsk": "Delete {name}, {total}, of {date}?",
+		"deleteHelp": "You can bring it back for 30 days.",
+		"deleteYes": "Delete",
+		"keep": "Keep it",
+		"changesSaved": "Changes saved."
+	},
+	"payment": {
+		"paid": "Paid {date}",
+		"due": "Due {date}",
+		"expected": "Expected {date}",
+		"overdue": "Overdue since {date}",
+		"unpaid": "Not paid yet"
+	},
+	"paymentInside": {
+		"paid": "paid {date}",
+		"due": "due {date}",
+		"expected": "expected {date}",
+		"overdue": "overdue since {date}",
+		"unpaid": "not paid yet"
+	},
+	"paid": {
+		"mark": "Mark as paid",
+		"markOne": "Mark {name} as paid",
+		"undo": "Mark as not paid",
+		"title": "When was {name} paid?",
+		"on": "Paid on",
+		"yes": "Mark as paid",
+		"date": "Type a date, such as 31/12/2026."
+	},
+	"deleted": {
+		"title": "Deleted entries",
+		"help": "Kwart keeps a deleted entry for 30 days, then erases it for good. It counts nowhere.",
+		"empty": "No deleted entries.",
+		"about": "{date}, {total}",
+		"days": "Deleted {date}, {count} days left",
+		"lastDay": "Deleted {date}, 1 day left",
+		"restore": "Restore",
+		"restoreOne": "Restore {name}",
+		"duplicate": "You now have another entry like this one ({known}). Restore it anyway?",
+		"sameFile": "It was read from the same file.",
+		"anyway": "Yes, restore it",
+		"leave": "Leave it deleted"
+	},
+	"manual": {
+		"title": "New entry",
+		"edit": "Edit the entry",
+		"supplier": "Supplier",
+		"client": "Client",
+		"contacts": "Known contacts",
+		"other": "The name also changes on one other entry of this contact.",
+		"others": "The name also changes on {count} other entries of this contact.",
+		"optional": "{field} (optional)",
+		"paid": "Paid on (leave empty if not paid)",
+		"credit": "Type the amounts without a minus. Kwart takes them off.",
+		"summary": "Summary",
+		"back": "VAT you get back",
+		"cost": "Real cost",
+		"due": "Belgian VAT due",
+		"deducted": "Of which you deduct",
+		"aside": "VAT to set aside",
+		"yours": "Yours before tax",
+		"save": "Save entry",
+		"saveChanges": "Save changes",
+		"cancel": "Cancel",
+		"check": "Check the number",
+		"leave": "Leave without saving?",
+		"leaveHelp": "What you typed will be lost.",
+		"stay": "Stay here",
+		"leaveYes": "Leave"
+	},
+	"advice": {
+		"sum": "Net and VAT give {expected}, not this total.",
+		"vat": "At {rate}, the VAT would be {expected}.",
+		"split": "At {rate}, the VAT would be {expected}. This net and total don't match the rate.",
+		"use": "Use {expected}",
+		"useTotal": "Work out the net from the total"
+	},
+	"sources": {
+		"pdf": "PDF",
+		"xml": "Peppol XML",
+		"photo": "Photo or scan",
+		"manual": "Typed by hand"
 	}
 }

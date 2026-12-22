@@ -164,6 +164,7 @@
 				<p class="muted">{t('add.types')}</p>
 				<button type="button" class="button" onclick={() => files.click()}>{t('add.choose')}</button>
 			</div>
+			<p class="by-hand">{t('add.noDocument')} <a href="/entries/new">{t('add.byHand')}</a></p>
 			<div class="phone">
 				<button type="button" class="photo" onclick={() => camera.click()}>
 					<svg viewBox="0 0 46 40" aria-hidden="true">
@@ -171,7 +172,10 @@
 					</svg>
 					{t('add.photograph')}
 				</button>
-				<button type="button" class="button quiet" onclick={() => files.click()}>{t('add.chooseOne')}</button>
+				<div class="two">
+					<button type="button" class="button quiet" onclick={() => files.click()}>{t('add.chooseOne')}</button>
+					<a class="button quiet" href="/entries/new">{t('add.byHandShort')}</a>
+				</div>
 			</div>
 			<input
 				bind:this={files}
@@ -315,8 +319,19 @@
 		display: none;
 	}
 
-	.waiting {
-		padding-top: 0.2rem;
+	.by-hand a {
+		font-weight: 700;
+	}
+
+	.two {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 10px;
+	}
+
+	.two .button {
+		min-height: 52px;
+		padding-inline: 0.5rem;
 	}
 
 	.heading {
@@ -329,12 +344,6 @@
 
 	.remove {
 		min-height: 44px;
-		text-decoration: underline;
-		text-underline-offset: 2px;
-	}
-
-	.remove:hover {
-		color: var(--text);
 	}
 
 	.removal {
@@ -421,7 +430,8 @@
 			gap: 28px;
 		}
 
-		.drop {
+		.drop,
+		.by-hand {
 			display: none;
 		}
 
@@ -450,10 +460,6 @@
 			stroke: var(--ask-text);
 			stroke-width: 4;
 			stroke-linejoin: miter;
-		}
-
-		.waiting {
-			padding-top: 0;
 		}
 
 		.about {

@@ -333,7 +333,7 @@
 
 	.pages {
 		position: relative;
-		max-height: calc(100dvh - 170px);
+		max-height: calc(100dvh - var(--header) - 138px);
 		overflow: auto;
 		border: 1px solid var(--line);
 		border-radius: 6px;

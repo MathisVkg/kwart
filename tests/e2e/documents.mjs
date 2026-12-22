@@ -127,7 +127,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	}
 	await page.locator('#invoice_number-note button').click(); await page.waitForTimeout(400); await shot('read-from-dark');
 	await page.evaluate(() => scrollTo(0, 500)); await page.waitForTimeout(100);
-	const sticky = await page.locator('aside .document').boundingBox(); assert.ok(sticky.y >= 0 && sticky.y + sticky.height <= 900, JSON.stringify(sticky));
+	const sticky = await page.locator('aside .document').boundingBox(); assert.ok(sticky.y >= (await page.locator('header').boundingBox()).height && sticky.y + sticky.height <= 900, JSON.stringify(sticky));
 	await size(1600, 1000); await page.evaluate(() => scrollTo(0, 0)); await button('Fit width').click(); await shot('review-wide-dark'); await fits('review at 1600 px');
 	const half = (await page.locator('aside').boundingBox()).width / (await page.locator('div.review').boundingBox()).width;
 	assert.ok(half > 0.45 && half < 0.52, `the document takes ${half}`);
@@ -269,7 +269,9 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	assert.ok(await page.locator('#category').isVisible());   // the details open where something is missing
 	assert.equal(await page.locator('#total-note button').count(), 0);   // a photo: where the words stand isn't known
 	await page.selectOption('#category', 'other'); await fits('phone review, details'); await page.screenshot({ path: shot.path('review-phone-details'), fullPage: true });
-	await answerAll(); await save(); await shot('saved-phone-dark');
+	while (!/Was it paid on/.test(await page.textContent('.ask h2'))) await page.click('.ask .yes');
+	await shot('review-paid-phone-dark');
+	await answerAll(); assert.notEqual(await page.inputValue('#paid_date'), ''); await save(); await shot('saved-phone-dark');
 	await theme('light'); await page.goto(`${base}/add`); await page.waitForLoadState('networkidle'); await shot('add-phone-light');
 	await open(file('eu.pdf', 'eu'), /confirm|Ready/);
 	await shot('review-phone-light');

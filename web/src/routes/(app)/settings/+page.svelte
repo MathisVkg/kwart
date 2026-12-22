@@ -24,8 +24,8 @@
 		<h2>{t('settings.account')}</h2>
 		<p class="muted">{t('settings.signedIn', { email: data.email })}</p>
 		<div class="choices">
-			<ThemeSwitch underlined />
-			<form method="POST" action="/sign-out"><button class="link out">{t('nav.signOut')}</button></form>
+			<ThemeSwitch />
+			<form method="POST" action="/sign-out"><button class="link">{t('nav.signOut')}</button></form>
 		</div>
 	</section>
 </div>
@@ -48,10 +48,5 @@
 	.choices {
 		display: flex;
 		gap: 1.5rem;
-	}
-
-	.out {
-		text-decoration: underline;
-		text-underline-offset: 2px;
 	}
 </style>

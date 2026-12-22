@@ -3,6 +3,6 @@ import { sessionToken } from '#lib/server/cookies.ts';
 import type { PageServerLoad } from './$types.ts';
 
 export const load: PageServerLoad = async (event) => {
-	const { data } = await api<{ count: number }>(event, 'GET', '/entries', { token: sessionToken(event.cookies) });
+	const { data } = await api<{ count: number }>(event, 'GET', '/entries/count', { token: sessionToken(event.cookies) });
 	return { count: data.count };
 };

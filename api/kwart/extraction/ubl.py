@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from xml.parsers import expat
 
 from .parse import due_from_term, find_dates, find_term, fold, normalise_vat, vat_country
-from .rules import _DUE, _PAID, is_own_vat
+from .rules import _DUE, _PAID, is_own_vat, says_paid_at_once
 from .types import Context, Extraction, Field, ReadError, VatLine
 
 
@@ -65,6 +65,19 @@ def _vat(party: ET.Element | None) -> str | None:
 
 
 _CARD_CASH_DEBIT = {"10", "48", "49", "54", "55", "59"}   # UNCL 4461: cash, card, direct debit
+
+
+_CARD_CASH, _DEBIT = {"10", "48", "54", "55"}, {"49", "59"}
+
+
+def paid_at_once(data: bytes) -> bool:
+    """Paid by card or in cash, says the code or a note. Never for a direct debit."""
+    root = _parse(data)
+    codes = {_text(e, ".") for e in root.findall("PaymentMeans/PaymentMeansCode")}
+    if codes & _DEBIT or root.find("PaymentMeans/PaymentMandate") is not None:
+        return False
+    notes = " ".join(" ".join((e.text or "").split()) for e in root.iter() if e.tag in ("Note", "InstructionNote"))
+    return bool(codes & _CARD_CASH) or says_paid_at_once(notes)
 
 
 def _due_date(root: ET.Element, issued: date | None, out: Extraction) -> None:

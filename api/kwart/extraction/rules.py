@@ -47,6 +47,15 @@ _PAID = re.compile(
     r"|a (?:la )?reception|(?:on|upon) receipt|bij ontvangst|nach erhalt|comptant|contant|sofort|immediately|onmiddellijk"
     r"|domiciliation|domiciliering|direct debit|debit\w*|debite|gedebiteerd|prelevement|lastschrift|incasso|sepa)\b"
 )
+# Paid by card or in cash: the words together on one line, or on a receipt the way of paying next to an amount.
+_AT_ONCE = r"(?:cart(?:e|es) (?:bancaire|de (?:credit|debit))|carte|(?:credit |debit |bank)?card|bancontact|maestro|mastercard|visa|payconiq|(?:bank|krediet|debet)?kaart|karte|en especes|especes|cash|contant|comptant)"
+_IS_PAID = r"(?<!be )(?<!etre )(?<!not )(?<!non )(?:payee?|paid|betaald|bezahlt|acquittee?|reglee?|voldaan)"
+_PAID_AT_ONCE = re.compile(rf"\b{_IS_PAID}\b.{{0,30}}\b{_AT_ONCE}\b|\b{_AT_ONCE}\b.{{0,30}}\b{_IS_PAID}\b")
+_WAY_OF_PAYING = re.compile(rf"^\W*{_AT_ONCE}\b(?!\w)")
+_DIRECT_DEBIT = re.compile(
+    r"\b(?:domiciliation|domiciliering|domicilie\w*|direct debit|lastschrift\w*|incasso\w*|automatische afschrijving|prelevement|preleve\w*|sepa|mandaat|mandat"
+    r"|(?:sera|wordt|wird|will be) (?:debite|gedebiteerd|afgeschreven|abgebucht|debited))\b"
+)
 _TERM_LINE = re.compile(r"\b(?:pay|paiement|payable|paye|terms?|net|echeance|betal|verval|zahl|fallig|due)")
 
 _TOTAL_EXCLUDED = re.compile(
@@ -123,6 +132,19 @@ def is_stamp(text: str) -> bool:
 
 def mentions_premium(text: str) -> bool:
     return _PREMIUM.search(fold(text)) is not None
+
+
+def says_paid_at_once(text: str) -> bool:
+    folded = fold(text)
+    return _PAID_AT_ONCE.search(folded) is not None and _DIRECT_DEBIT.search(folded) is None
+
+
+def paid_on_the_spot(doc: Document, receipt: bool) -> bool:
+    """The document says it was paid by card or in cash, and nothing about a direct debit."""
+    if _DIRECT_DEBIT.search(fold(doc.text)):
+        return False
+    return any(_PAID_AT_ONCE.search(fold(line.text)) or receipt and _WAY_OF_PAYING.search(fold(line.text)) and find_money(line.text)
+               for line in doc.lines)
 
 
 def is_premium(doc: Document) -> bool:

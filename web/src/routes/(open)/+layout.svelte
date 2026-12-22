@@ -31,7 +31,7 @@
 							{/each}
 						</select>
 					</div>
-					<ThemeSwitch underlined />
+					<ThemeSwitch />
 				</div>
 			{/if}
 		</div>

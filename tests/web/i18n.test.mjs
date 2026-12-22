@@ -27,9 +27,9 @@ test('every seeded category has a name', () => {
 });
 test('everything the API can answer has a text', () => {
 	const source = (file) => readFileSync(new URL(`../../api/kwart/${file}.py`, import.meta.url), 'utf8');
-	const [job, jobs, app, documents] = ['job', 'jobs', 'app', 'documents'].map(source);
+	const [job, jobs, app, documents, entries] = ['job', 'jobs', 'app', 'documents', 'entries'].map(source);
 	const values = (text, name) => [...text.match(new RegExp(`${name} = \\{([^}]*)\\}`))[1].matchAll(/: "(\w+)"/g)].map((m) => m[1]);
-	const problems = [job, jobs, app, documents].flatMap((text) =>
+	const problems = [job, jobs, app, documents, entries].flatMap((text) =>
 		[...text.matchAll(/(?:Problem|Refused)\("(\w+)"|"?problem"?[:=] ?"(\w+)"/g)].map((m) => m[1] ?? m[2]));
 	const readErrors = values(job, '_READ_ERRORS'), reasons = values(job, '_REASONS');
 	assert.ok(new Set(problems).size > 15 && readErrors.length > 8 && reasons.length > 20);

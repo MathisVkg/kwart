@@ -45,6 +45,29 @@ export function formatLongDate(iso: string, locale: string): string {
 	return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso));
 }
 
+/** `18 Dec` or `18 Dec 2026` */
+export function formatDay(iso: string, locale: string, year = false): string {
+	parts(iso);
+	return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: year ? 'numeric' : undefined, timeZone: 'UTC' }).format(new Date(iso));
+}
+
+/** `December 2026` */
+export function formatMonth(iso: string, locale: string): string {
+	parts(iso);
+	return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
+}
+
+/** Lower case, without accents or double spaces: to compare what is typed with a name. */
+export const fold = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** The totals that a search text can mean: `1.234,56` exactly, `1234` with any cents. */
+export function searchedTotal(text: string): [number, number] | null {
+	const cents = parseAmount(text.replace('+', ''));
+	if (cents === null) return null;
+	const exact = /[.,]\d{1,2}$/.test(text.trim());
+	return [Math.abs(cents), Math.abs(cents) + (exact ? 0 : 99)];
+}
+
 /** 2100 basis points: `21%` */
 export function formatPercent(bp: number): string {
 	return `${formatHundredths(bp).replace(/,?0+$/, '')}%`;

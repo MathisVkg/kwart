@@ -36,7 +36,7 @@
 		grid-template-columns: 382px 1fr;
 		align-items: center;
 		gap: 72px;
-		padding: 5px 9px;
+		padding-inline: 9px;
 	}
 
 	p {

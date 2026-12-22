@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { share } from '../../web/src/lib/documents.ts';
+import { share } from '../../web/src/lib/amounts.ts';
 import { formatAmount, formatDate, formatLongDate, formatPercent, formatQuarter, parseAmount, parseDate, parsePercent } from '../../web/src/lib/format.ts';
 
 const plain = (text) => text.replaceAll('\u00a0', ' ');

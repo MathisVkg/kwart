@@ -6,9 +6,11 @@ import { mkdirSync } from 'node:fs';
 import { text } from 'node:stream/consumers';
 import { chromium } from 'playwright-core';
 import { documents } from './documents.mjs';
+import { entries } from './entries.mjs';
 
 // BASE is the address in the browser, HERE where it really is: a browser treats localhost more kindly than other addresses.
-const HERE = 'http://localhost:3100';
+const HERE = `http://localhost:${process.env.KWART_PORT ?? 3100}`;
+const parts = (process.env.PARTS ?? 'pages,documents,entries').split(',');
 const BASE = process.env.KWART_URL ?? HERE;
 const EMAIL = 'someone@example.test', PASSWORD = 'four invented words here';
 const samples = JSON.parse(await text(process.stdin));
@@ -43,7 +45,10 @@ const submit = () => page.click('form.steps .button');
 const password = async (word = PASSWORD, email = EMAIL) => { await page.goto(`${BASE}/sign-in`); await fill({ email, password: word }); await submit(); };
 const menu = () => page.click('.account');
 const signOut = async () => { await menu(); await page.click('.menu form[action="/sign-out"] button'); await at('/sign-in'); };
-const fits = async (name) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls sideways`);
+const fits = async (name) => {
+	const wide = await page.evaluate(() => (document.documentElement.scrollWidth <= innerWidth ? [] : [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > innerWidth).map((e) => `${e.localName}.${e.className}`)));
+	assert.deepEqual(wide, [], `${name} scrolls sideways`);
+};
 
 try {
 	// Setup
@@ -89,7 +94,8 @@ try {
 	done('forms from another site are refused');
 
 	// Every page: sizes, themes, keyboard
-	const pages = { overview: '/', entries: '/entries', add: '/add', vat: '/vat', recurring: '/recurring', settings: '/settings' };
+	const pages = { overview: '/', entries: '/entries', new: '/entries/new', deleted: '/entries/deleted', add: '/add', vat: '/vat', recurring: '/recurring', settings: '/settings' };
+	if (parts.includes('pages')) {
 	for (const now of ['dark', 'light']) {
 		if (now === 'light') { await page.goto(BASE); await menu(); await shot('menu-dark'); await page.click('.menu form[action="/theme"] button'); await page.waitForSelector('html[data-theme=light]'); await menu(); await shot('menu-light'); }
 		for (const [width, height, size] of [[1600, 900, 'wide'], [1280, 770, 'desktop'], [390, 844, 'phone'], [760, 900, 'tablet'], [320, 640, 'small']]) {
@@ -98,20 +104,19 @@ try {
 				await page.goto(BASE + path); await fits(`${name} ${size}`);
 				assert.equal(await page.locator('h1').count(), 1);
 				if (size === 'phone') assert.deepEqual([await page.locator('.account').isVisible(), await page.locator('.settings').isVisible()], [false, true]);
-				// Room between the header and what comes first, on every page
+				// The same room between the header and what comes first, on every page
 				const room = await page.evaluate(() => {
-					const bottom = Math.max(...[...document.querySelectorAll('header a, header button')].map((e) => e.getBoundingClientRect()).filter((r) => r.width).map((r) => r.bottom));
-					const tops = [...document.querySelectorAll('main h1, main p, main h2')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 2).map((r) => r.top);
-					return Math.min(...tops) - bottom;
+					const first = [...document.querySelectorAll('main *')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 2).map((r) => r.top);
+					return Math.round(Math.min(...first) - document.querySelector('header').getBoundingClientRect().bottom);
 				});
-				assert.ok(room >= 24, `${name} ${size}: only ${room} px under the header`);
+				assert.equal(room, width < 720 ? 32 : 48, `${name} ${size}: ${room} px under the header`);
 				if (size === 'wide') assert.ok(await page.evaluate(() => document.querySelector('main').clientWidth) === 1600);
 				if (size === 'wide' || size === 'desktop' || size === 'phone' || name === 'overview') await shot(`${name}-${now}-${size}`);
 			}
 		}
 		await page.setViewportSize({ width: 1280, height: 770 });
 	}
-	done('6 pages at 1600, 1280, 760, 390 and 320 px in both themes, nothing scrolls sideways');
+	done('8 pages at 1600, 1280, 760, 390 and 320 px in both themes, nothing scrolls sideways');
 	const html = await (await fetch(HERE, { headers: { cookie: `kwart=${session.value}` } })).text();
 	assert.match(html, /<html lang="en" data-theme="light">/);
 	done('the theme is in the first HTML, so it never flashes');
@@ -145,8 +150,10 @@ try {
 	await account.focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await at('/settings');
 	assert.equal(await shown(), false);
 	done('the account menu works with the keyboard, and closes with Escape, on leaving it and on a click beside it');
+	} else { await page.goto(`${BASE}/settings`); await page.click('main form[action="/theme"] button'); await page.waitForSelector('html[data-theme=light]'); }
 
-	await documents({ page, base: BASE, samples, shot, fits, done });
+	if (parts.includes('documents')) await documents({ page, base: BASE, samples, shot, fits, done });
+	if (parts.includes('entries')) await entries({ page, base: BASE, samples, shot, fits, done });
 
 	// Signing out and in again
 	await signOut();

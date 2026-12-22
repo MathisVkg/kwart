@@ -6,8 +6,10 @@ export const FIELDS = [
 	'direction', 'party_name', 'vat_number', 'country', 'doc_type', 'invoice_number', 'invoice_date', 'due_date', 'vat_lines', 'total', 'currency'
 ] as const;
 export type FieldName = (typeof FIELDS)[number];
-/** What the user can be asked: a value that was read, or the VAT treatment that follows from it. */
-export type Question = FieldName | 'vat_treatment';
+/** What the user can be asked: a value that was read, or what probably follows from it. */
+export type Question = FieldName | 'paid_date' | 'vat_treatment';
+/** Not a value of the document itself, so it has no words to show. */
+export const isRead = (one: Question): one is FieldName => one !== 'paid_date' && one !== 'vat_treatment';
 /** An entry can do without these, once the user says so. */
 export const OPTIONAL: readonly Question[] = ['invoice_number', 'vat_number', 'due_date', 'country'];
 /** Page, then left, top, width and height in thousandths of that page. */
@@ -49,25 +51,12 @@ export interface Review {
 	places: Partial<Record<FieldName, Place>>;
 	fields: Record<FieldName, { value: any; raw: string; status: 'ok' | 'flagged' | 'missing' | 'calculated'; reasons: string[] }>;
 	questions: Question[];
+	/** Proposed when the document says it was paid by card or in cash. */
+	paid_date: string | null;
 	wrong_currency: string | null;
 	suggestions: { category: string | null; vat_treatment: string; deductible: number | null };
 	duplicate: Known | null;
 	categories: { key: string; deductible: number }[];
-}
-
-export interface Entry {
-	id: number;
-	direction: Direction;
-	type: (typeof TYPES)[number];
-	name: string;
-	category: string;
-	invoice_number: string | null;
-	invoice_date: string;
-	due_date: string | null;
-	vat_treatment: string;
-	saved: string;
-	total: number;
-	lines: { net: number; rate: number; vat: number; deductible: number }[];
 }
 
 export interface Quality {
@@ -91,12 +80,6 @@ export function countries(read?: string | null) {
 	return codes.map((code) => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label, locale));
 }
 
-/** An amount times a rate, rounded half up, without fractions. */
-export function share(cents: number, bp: number): number {
-	const rounded = Math.floor((Math.abs(cents) * bp + 5000) / 10000);
-	return cents < 0 ? -rounded : rounded;
-}
-
 /** The question for a value, in the words of the user. */
 export function question(name: Question, value: any, direction: Direction): string {
 	if (name === 'currency' || name === 'vat_treatment') return t(`questions.${name}`);
@@ -111,6 +94,7 @@ export function question(name: Question, value: any, direction: Direction): stri
 			return t('questions.country', { value: new Intl.DisplayNames(locale, { type: 'region' }).of(value) ?? value });
 		case 'invoice_date':
 		case 'due_date':
+		case 'paid_date':
 			return t(`questions.${name}`, { value: formatLongDate(value, locale) });
 		case 'total':
 			return t('questions.total', { value: formatAmount(value) });

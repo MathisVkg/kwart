@@ -1,17 +1,21 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+
 	interface Props {
 		title: string;
 		help: string;
 		add: string;
+		children?: Snippet;
 	}
 
-	let { title, help, add }: Props = $props();
+	let { title, help, add, children }: Props = $props();
 </script>
 
 <section>
 	<h2>{title}</h2>
 	<p class="muted">{help}</p>
 	<a class="button" href="/add">{add}</a>
+	{@render children?.()}
 </section>
 
 <style>

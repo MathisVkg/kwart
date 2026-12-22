@@ -2,7 +2,7 @@
 
 import ipaddress
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from urllib.parse import unquote
 
@@ -12,15 +12,15 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session as Db
 
 from . import credentials as cred
-from . import documents, files, sign_in
+from . import documents, entries, files, sign_in
 from .crypto import keys
 from .db import open_db
 from .extraction.readers import MAX_BYTES
-from .models import Entry, User
+from .models import User
 
 
 @asynccontextmanager
@@ -38,8 +38,8 @@ def _invalid(_: Request, __: RequestValidationError):
     return JSONResponse({"detail": "invalid"}, 422)
 
 
-@app.exception_handler(documents.Problem)
-def _problem(_: Request, problem: documents.Problem):
+@app.exception_handler(entries.Problem)
+def _problem(_: Request, problem: entries.Problem):
     return JSONResponse({"problem": problem.key, **problem.more}, problem.status)
 
 
@@ -198,7 +198,7 @@ def drafts(db: Database, _: SignedIn):
 async def upload(request: Request, db: Database, _: SignedIn, x_file_name: Annotated[str, Header(max_length=2000)] = ""):
     """The body is the file itself. It goes straight to the memory-only folder, and never past 20 MB."""
     if await run_in_threadpool(documents.company, db) is None:
-        raise documents.Problem("company", 409)
+        raise entries.Problem("company", 409)
     await run_in_threadpool(db.rollback)   # no open transaction while the file arrives
     ref, size = files.new_ref(), 0
     try:
@@ -206,13 +206,13 @@ async def upload(request: Request, db: Database, _: SignedIn, x_file_name: Annot
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > MAX_BYTES:
-                    raise documents.Problem("size", 413)
+                    raise entries.Problem("size", 413)
                 file.write(chunk)
         if not size:
-            raise documents.Problem("type")
+            raise entries.Problem("type")
     except OSError:
         files.erase(ref)
-        raise documents.Problem("full", 409) from None
+        raise entries.Problem("full", 409) from None
     except BaseException:
         files.erase(ref)
         raise
@@ -233,7 +233,7 @@ def draft_page(number: int, page: int, db: Database, _: SignedIn, large: bool = 
 
 
 @app.post("/drafts/{number}/save", status_code=201)
-def save_draft(number: int, body: documents.NewEntry, db: Database, _: SignedIn, ip: ClientIp):
+def save_draft(number: int, body: entries.NewEntry, db: Database, _: SignedIn, ip: ClientIp):
     return {"id": documents.save(db, number, body, ip, now())}
 
 
@@ -251,14 +251,65 @@ def discard_drafts(body: Drafts, db: Database, _: SignedIn, ip: ClientIp):
     documents.discard_all(db, body.ids, ip, now())
 
 
-@app.get("/entries")
-def entries(db: Database, _: SignedIn):
-    return {"count": db.scalar(select(func.count(Entry.id)).where(Entry.deleted_at.is_(None)))}
+# --- Entries (spec 4 and 5) ----------------------------------------------------
+
+class Paid(BaseModel):
+    paid_date: date | None = Field(ge=entries.FIRST, le=entries.LAST)
+
+
+class Restoring(BaseModel):
+    duplicate_ok: bool = False
+
+
+@app.post("/entries/find")
+def find_entries(body: entries.Wanted, db: Database, _: SignedIn):
+    return entries.find(db, body, now())
+
+
+@app.get("/entries/count")
+def count_entries(db: Database, _: SignedIn):
+    return {"count": entries.count(db)}
+
+
+@app.get("/entries/deleted")
+def deleted_entries(db: Database, _: SignedIn):
+    return entries.deleted(db, now())
+
+
+@app.get("/entries/choices")
+def choices(db: Database, _: SignedIn):
+    """What the form offers."""
+    return {"contacts": entries.contacts(db), "categories": entries.categories(db)}
+
+
+@app.post("/entries", status_code=201)
+def new_entry(body: entries.NewEntry, db: Database, _: SignedIn, ip: ClientIp):
+    return {"id": entries.create(db, body, ip, now())}
 
 
 @app.get("/entries/{number}")
 def entry(number: int, db: Database, _: SignedIn):
-    return documents.show_entry(db, number)
+    return entries.show(db, number, now())
+
+
+@app.put("/entries/{number}", status_code=204)
+def change_entry(number: int, body: entries.NewEntry, db: Database, _: SignedIn, ip: ClientIp):
+    entries.change(db, number, body, ip, now())
+
+
+@app.put("/entries/{number}/paid", status_code=204)
+def mark_paid(number: int, body: Paid, db: Database, _: SignedIn, ip: ClientIp):
+    entries.set_paid(db, number, body.paid_date, ip, now())
+
+
+@app.delete("/entries/{number}", status_code=204)
+def delete_entry(number: int, db: Database, _: SignedIn, ip: ClientIp):
+    entries.remove(db, number, ip, now())
+
+
+@app.post("/entries/{number}/restore", status_code=204)
+def restore_entry(number: int, body: Restoring, db: Database, _: SignedIn, ip: ClientIp):
+    entries.restore(db, number, body.duplicate_ok, ip, now())
 
 
 @app.get("/quality")

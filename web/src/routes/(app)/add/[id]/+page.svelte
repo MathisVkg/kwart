@@ -7,4 +7,4 @@
 
 <svelte:head><title>{t('app.title', { page: t('review.title') })}</title></svelte:head>
 
-{#key data.review.id}<ReviewForm review={data.review} result={form} />{/key}
+{#key data.review.id}<ReviewForm review={data.review} today={data.today} result={form} />{/key}

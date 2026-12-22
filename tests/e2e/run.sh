@@ -1,9 +1,11 @@
 #!/bin/sh
 # Starts a second, empty copy of the stack on port 3100, tests it in a browser, and removes it with its data.
 # Uses the images kwart-api and kwart-web as they are: build them first. Needs: npm ci --prefix tests/e2e
+# KWART_PORT=3101 PARTS=entries runs one part (pages, documents or entries) beside another one.
 set -e
 cd "$(dirname "$0")/../.."
-export MSYS_NO_PATHCONV=1 KWART_PORT=3100 KWART_BIND=127.0.0.1 KWART_URL=${KWART_URL:-http://localhost:3100} COMPOSE_PROJECT_NAME=kwart-e2e-$$   # its own name, so it always starts empty
+export MSYS_NO_PATHCONV=1 KWART_PORT=${KWART_PORT:-3100} KWART_BIND=127.0.0.1
+export KWART_URL=${KWART_URL:-http://localhost:$KWART_PORT} COMPOSE_PROJECT_NAME=kwart-e2e-$$   # its own name, so it always starts empty
 trap 'docker compose --progress quiet down -v' EXIT
 docker compose --progress quiet up -d --wait --no-build
 {

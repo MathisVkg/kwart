@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { problemText, type Known, type Review } from '#lib/documents.ts';
 import { api } from '#lib/server/api.ts';
+import { today } from '#lib/server/entries.ts';
 import { sessionToken } from '#lib/server/cookies.ts';
 import type { Actions, PageServerLoad } from './$types.ts';
 
@@ -13,7 +14,7 @@ export const load: PageServerLoad = async (event) => {
 	const answer = await api<Review>(event, 'GET', path(event.params.id), { token: sessionToken(event.cookies) });
 	if (answer.status === 404) redirect(303, '/add?erased');
 	if (!answer.ok) redirect(303, '/add');
-	return { review: answer.data };
+	return { review: answer.data, today: today() };
 };
 
 export const actions: Actions = {

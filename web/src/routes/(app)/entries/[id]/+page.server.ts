@@ -1,12 +1,27 @@
-import { error } from '@sveltejs/kit';
-import type { Entry } from '#lib/documents.ts';
-import { api } from '#lib/server/api.ts';
-import { sessionToken } from '#lib/server/cookies.ts';
-import type { PageServerLoad } from './$types.ts';
+import { error, redirect } from '@sveltejs/kit';
+import { address, kept, type Entry } from '#lib/entries.ts';
+import { call, markPaid, numbered, today } from '#lib/server/entries.ts';
+import type { Actions, PageServerLoad } from './$types.ts';
 
 export const load: PageServerLoad = async (event) => {
-	if (!/^\d{1,9}$/.test(event.params.id)) error(404);
-	const { ok, data } = await api<Entry>(event, 'GET', `/entries/${event.params.id}`, { token: sessionToken(event.cookies) });
+	const { ok, data } = await call<Entry>(event, 'GET', numbered(event.params.id));
 	if (!ok) error(404);
-	return { entry: data };
+	const choice = kept(event.url.searchParams);
+	return {
+		entry: data as Entry,
+		today: today(),
+		changed: event.url.searchParams.has('changed'),
+		back: address(choice),
+		edit: address(choice, {}, `/entries/${data.id}/edit`)
+	};
+};
+
+export const actions: Actions = {
+	paid: markPaid,
+	remove: async (event) => {
+		// The filters of the list come along in the form: an action has its own address.
+		const choice = kept(new URLSearchParams(String((await event.request.formData()).get('list') ?? '')));
+		const { ok } = await call(event, 'DELETE', numbered(event.params.id));
+		redirect(303, address(choice, ok ? { deleted: event.params.id } : {}));
+	}
 };

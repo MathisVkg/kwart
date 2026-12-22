@@ -205,6 +205,14 @@ def _is_insurance(doc, fields: dict) -> bool:
     return mentions_premium(" ".join(_parse(doc.xml).itertext())) if doc.kind == "xml" else is_premium(doc)
 
 
+def _is_paid(doc, doc_type: str | None) -> bool:
+    """The document says it was paid by card or in cash. A direct debit still has to go through, so never for that."""
+    from .extraction.rules import paid_on_the_spot
+    from .extraction.ubl import paid_at_once
+
+    return paid_at_once(doc.xml) if doc.kind == "xml" else paid_on_the_spot(doc, doc_type == "receipt")
+
+
 def _printed_direction(doc, ctx, out) -> tuple[str, list[str]]:
     """The one who sends an invoice stands first on it. Money in is only a guess, so it is asked."""
     from .extraction.parse import find_vat, fold
@@ -262,7 +270,8 @@ def values(data: bytes, ctx) -> dict:
         field["status"] = ("missing" if field["value"] is None else "calculated" if "calculated" in field["reasons"]
                            else "flagged" if field["reasons"] else "ok")
     places = _places(data, {n: f["raw"] for n, f in fields.items()}) if doc.kind == "pdf" else {}
-    return {"kind": doc.kind, "fields": fields, "summary": summary, "places": places, "insurance": _is_insurance(doc, fields)}
+    return {"kind": doc.kind, "fields": fields, "summary": summary, "places": places, "insurance": _is_insurance(doc, fields),
+            "paid": _is_paid(doc, fields["doc_type"]["value"])}
 
 
 def read_document(path: Path, settings: dict) -> None:

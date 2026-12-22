@@ -38,10 +38,11 @@
 <a class="skip button" href="#content">{t('nav.skip')}</a>
 
 <header class={{ review }}>
+	<div class="inside">
 	<a class="home" href="/" aria-label={t('nav.home')}><Logo /></a>
 	<nav class="tabs" aria-label={t('nav.main')}>
 		{#each desktop as { path, label } (path)}
-			<a href={path} aria-current={current(path)}>{label}</a>
+			<a href={path} data-label={label} aria-current={current(path)}>{label}</a>
 		{/each}
 	</nav>
 	<div class="actions">
@@ -56,6 +57,7 @@
 			<form method="POST" action="/sign-out"><button class="link">{t('nav.signOut')}</button></form>
 		</div>
 	</div>
+	</div>
 </header>
 
 <main id="content" class={{ review }} tabindex="-1">{@render children()}</main>
@@ -67,7 +69,16 @@
 </nav>
 
 <style>
-	header,
+	/* The band is as wide as the window, what is in it as wide as the page. */
+	header {
+		position: sticky;
+		top: 0;
+		z-index: 3;
+		border-bottom: 1px solid var(--line);
+		background: var(--panel);
+	}
+
+	.inside,
 	main {
 		width: 100%;
 		max-width: 1680px; /* 1600 for the content */
@@ -75,15 +86,15 @@
 		padding-inline: 40px;
 	}
 
-	header {
+	.inside {
 		display: flex;
 		align-items: center;
-		min-height: 86px;
-		padding-block: 20px;
+		height: calc(var(--header) - 1px);
 	}
 
+	/* The space below the header, for every page. */
 	main {
-		padding-block: 38px 60px;
+		padding-block: 48px 60px;
 	}
 
 	main:focus {
@@ -103,7 +114,8 @@
 
 	.tabs a {
 		display: grid;
-		place-items: center;
+		align-content: center;
+		justify-items: center;
 		min-height: 44px;
 		padding: 0 14px;
 		border-radius: 10px;
@@ -111,7 +123,17 @@
 		text-decoration: none;
 	}
 
-	.tabs a:hover {
+	/* Room for the bold text, so becoming bold moves nothing. */
+	.tabs a::after {
+		content: attr(data-label);
+		height: 0;
+		overflow: hidden;
+		font-weight: 700;
+		visibility: hidden;
+	}
+
+	:is(.tabs, .bar) a:hover {
+		background: var(--track);
 		color: var(--text);
 	}
 
@@ -147,8 +169,8 @@
 	}
 
 	.menu {
-		position: absolute;
-		inset: 76px max(40px, calc(50% - 800px)) auto auto;
+		position: fixed;
+		inset: calc(var(--header) + 8px) max(40px, calc(50% - 800px)) auto auto;
 		min-width: 190px;
 		margin: 0;
 		padding: 8px;
@@ -168,6 +190,7 @@
 		color: var(--text);
 		text-align: left;
 		text-decoration: none;
+		white-space: nowrap;
 	}
 
 	.menu :is(a, :global(button)):hover,
@@ -196,10 +219,10 @@
 	}
 
 	.skip {
-		position: absolute;
+		position: fixed;
 		top: 20px;
 		left: 40px;
-		z-index: 2;
+		z-index: 4;
 	}
 
 	.skip:not(:focus) {
@@ -207,7 +230,7 @@
 	}
 
 	@media (max-width: 959px) {
-		header,
+		.inside,
 		main {
 			padding-inline: 20px;
 		}
@@ -238,11 +261,6 @@
 	}
 
 	@media (max-width: 719px) {
-		header {
-			min-height: 0;
-			padding-block: 14px 6px;
-		}
-
 		.tabs,
 		.add,
 		.account {
@@ -254,7 +272,7 @@
 		}
 
 		main {
-			padding-block: 26px 120px;
+			padding-block: 32px 120px;
 		}
 
 		main.review {
@@ -267,6 +285,7 @@
 
 		.bar {
 			position: fixed;
+			z-index: 3;
 			inset: auto 20px max(20px, env(safe-area-inset-bottom));
 			display: grid;
 			grid-template-columns: repeat(4, 1fr);

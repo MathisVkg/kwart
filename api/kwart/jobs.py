@@ -7,20 +7,22 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select, update
 
 from . import files
 from .db import open_db
-from .models import Company, Draft
+from .models import Company, Draft, Entry
 
 SECONDS = 60            # for one document
 CHECK_SECONDS = 15      # for accepting it
 DRAW_SECONDS = 12       # for one sharp page
 CLEAN_EVERY = 15 * 60
 ORPHAN_AFTER = 10 * 60  # a file without a draft may be an upload that isn't finished
+
+KEEP_DELETED = timedelta(days=30)   # deleted entries can be restored until then
 
 _wake, _stop = threading.Event(), threading.Event()
 _running: dict[str, subprocess.Popen] = {}
@@ -137,7 +139,7 @@ def run_next(now: datetime) -> bool:
         if result:
             fields = result["fields"]
             draft.extracted = {"kind": result["kind"], "summary": result["summary"], "places": result["places"],
-                               "insurance": result["insurance"],
+                               "insurance": result["insurance"], "paid": result["paid"],
                                "fields": {n: {"value": f["value"], "raw": f["raw"]} for n, f in fields.items()}}
             draft.flags = {n: {"status": f["status"], "reasons": f["reasons"]} for n, f in fields.items()}
             draft.state = "ready"
@@ -148,9 +150,10 @@ def run_next(now: datetime) -> bool:
 
 
 def clean(now: datetime) -> int:
-    """Erases expired drafts with their files, and files that no draft knows. Gives the number of drafts erased."""
+    """Erases expired drafts with their files, files that no draft knows, and entries deleted 30 days ago. Gives the number of drafts erased."""
     with open_db() as db:
         refs = db.scalars(delete(Draft).where(Draft.expires_at <= now).returning(Draft.file_ref)).all()
+        db.execute(delete(Entry).where(Entry.deleted_at <= now - KEEP_DELETED))   # with its lines and statistics
         db.commit()
         known = set(db.scalars(select(Draft.file_ref)))
     for ref in refs:
