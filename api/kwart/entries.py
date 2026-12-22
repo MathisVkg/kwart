@@ -98,6 +98,17 @@ def categories(db: Db) -> list[dict]:
     return [{"key": c.key, "deductible": c.default_deductible_bp} for c in db.scalars(select(Category).order_by(Category.id))]
 
 
+def set_category(db: Db, key: str, deductible: int, ip: str | None) -> None:
+    """Only what is suggested from now on. Saved entries keep their own percentage, on each of their lines."""
+    category = db.scalar(select(Category).where(Category.key == key).with_for_update())
+    if category is None:
+        raise Problem("category", 404)
+    if category.default_deductible_bp != deductible:
+        category.default_deductible_bp = deductible
+        db.add(AuditLog(event="category_changed", ip=ip, record_table="categories", record_id=category.id, fields=["default_deductible_bp"]))
+    db.commit()
+
+
 def _set_vat(contact: Contact, vat: str | None) -> None:
     contact.vat_number = normalise_vat(vat) if vat else None
     contact.vat_number_hash = vat_hash(contact.vat_number) if contact.vat_number else None

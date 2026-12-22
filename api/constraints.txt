@@ -1,4 +1,4 @@
-# Exact versions of everything installed, so a rebuild on the NAS gives the same image.
+# Exact versions of everything installed, so a rebuild gives the same image.
 alembic==1.20.1
 annotated-doc==0.0.7
 annotated-types==0.8.0

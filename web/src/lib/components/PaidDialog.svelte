@@ -3,10 +3,11 @@
 	import Control from '#lib/components/Control.svelte';
 	import Problem from '#lib/components/Problem.svelte';
 	import { problemText } from '#lib/documents.ts';
+	import { proposedPayment, type Payment } from '#lib/entries.ts';
 	import { formatDate, parseDate } from '#lib/format.ts';
 	import { t } from '#lib/i18n/index.ts';
 
-	/** Asks when an entry was paid, and proposes today. The page has a form action `paid`. */
+	/** Asks when an entry was paid, and proposes the due date when it has passed, otherwise today. The page has a form action `paid`. */
 	let { today, onpaid }: { today: string; onpaid?: (id: number) => void } = $props();
 
 	let dialog = $state<HTMLDialogElement>()!;
@@ -15,9 +16,9 @@
 	let problem = $state<string | null>(null);
 	const iso = $derived(parseDate(typed));
 
-	export function ask(one: { id: number; name: string }) {
+	export function ask(one: { id: number; name: string; payment: Payment }) {
 		entry = one;
-		typed = formatDate(today);
+		typed = formatDate(proposedPayment(one.payment, today));
 		problem = null;
 		dialog.showModal();
 	}

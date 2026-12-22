@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session as Db
 
 from . import credentials as cred
 from . import documents, entries, files, sign_in
+from .backup import status as backups
 from .crypto import keys
 from .db import open_db
 from .extraction.readers import MAX_BYTES
@@ -161,8 +162,8 @@ def sign_out(db: Database, token: Token, ip: ClientIp):
 
 
 @app.get("/me")
-def me(user: SignedIn):
-    return {"email": user.email, "theme": user.theme}
+def me(user: SignedIn, db: Database):
+    return {"email": user.email, "theme": user.theme, "backup_warnings": backups.warnings(db, now())}
 
 
 @app.put("/me/theme", status_code=204)
@@ -315,3 +316,29 @@ def restore_entry(number: int, body: Restoring, db: Database, _: SignedIn, ip: C
 @app.get("/quality")
 def quality(db: Database, _: SignedIn):
     return documents.quality(db)
+
+
+# --- Settings: categories and backups ------------------------------------------
+
+class CategorySettings(BaseModel):
+    deductible: int = Field(strict=True, ge=0, le=10000)
+
+
+@app.get("/categories")
+def categories(db: Database, _: SignedIn):
+    return entries.categories(db)
+
+
+@app.put("/categories/{key}", status_code=204)
+def set_category(key: str, body: CategorySettings, db: Database, _: SignedIn, ip: ClientIp):
+    entries.set_category(db, key, body.deductible, ip)
+
+
+@app.get("/backups")
+def backup_overview(db: Database, _: SignedIn):
+    return backups.overview(db, now())
+
+
+@app.post("/backups", status_code=202)
+def back_up_now(db: Database, _: SignedIn, ip: ClientIp):
+    backups.ask(db, ip, now())

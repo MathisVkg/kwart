@@ -168,11 +168,16 @@ def clean(now: datetime) -> int:
 def recover() -> None:
     """After a restart the folder is empty: what was still waiting can't be read any more."""
     with open_db() as db:
-        # "duplicate" is from an older version, which didn't read the same file twice.
-        for draft in db.scalars(select(Draft).where(Draft.state.in_(("duplicate", "waiting", "reading", "recognising")))):
-            here = files.exists(draft.file_ref)
-            draft.state, draft.problem = ("waiting", None) if here else ("failed", "gone")
+        settle_drafts(db)
         db.commit()
+
+
+def settle_drafts(db) -> None:
+    """Also for a restored database: its documents are gone too."""
+    # "duplicate" is from an older version, which didn't read the same file twice.
+    for draft in db.scalars(select(Draft).where(Draft.state.in_(("duplicate", "waiting", "reading", "recognising")))):
+        here = files.exists(draft.file_ref)
+        draft.state, draft.problem = ("waiting", None) if here else ("failed", "gone")
 
 
 def _loop(step, pause) -> None:

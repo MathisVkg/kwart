@@ -66,7 +66,11 @@ class Hashes(unittest.TestCase):
             self.assertEqual(crypto.vat_hash("BE 0999.888.777"), crypto.vat_hash("be0999888777"))
             self.assertNotEqual(crypto.vat_hash("BE0999888777"), crypto.vat_hash("BE0999888778"))
             self.assertEqual(crypto.invoice_number_hash("F-2026 12"), crypto.invoice_number_hash("f-202612"))
-            self.assertNotEqual(crypto.invoice_number_hash("F-1"), crypto.invoice_number_hash("F1"))
+            for same in ("MR-12/04", "mr 12 04", "MR.12.04", "M R 12-04", "Mr–12_04"):
+                self.assertEqual(crypto.invoice_number_hash(same), crypto.invoice_number_hash("MR1204"), same)
+            for other in ("MR1205", "MR124", "R1204", "1204", "É1204"):
+                self.assertNotEqual(crypto.invoice_number_hash(other), crypto.invoice_number_hash("MR1204"), other)
+            self.assertNotEqual(crypto.invoice_number_hash("-"), crypto.invoice_number_hash("/"))
             self.assertEqual(crypto.file_hash(b"abc"), crypto.file_hash(b"abc"))
             self.assertEqual(len(crypto.file_hash(b"abc")), 32)
 
@@ -86,16 +90,30 @@ class Secrets(unittest.TestCase):
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertIn("password manager", first.stdout)
             values = {p.name: p.read_text() for p in folder.iterdir()}
-            self.assertEqual(set(values), {"field_key", "hash_key", "db_password"})
+            self.assertEqual(set(values), {"field_key", "hash_key", "backup_key", "db_password"})
             for value in values.values():
                 self.assertNotIn(value.strip(), first.stdout + first.stderr)
             crypto.Keys(values["field_key"], values["hash_key"])
             (folder / "hash_key").chmod(0o644)
             (folder / "hash_key").unlink()
-            again = self.run_keys(folder)   # one is gone: the others are still protected
-            self.assertEqual(again.returncode, 1)
-            self.assertFalse((folder / "hash_key").exists())
-            self.assertEqual((folder / "field_key").read_text(), values["field_key"])
+            again = self.run_keys(folder)   # one is gone: only that one is created, with a warning
+            self.assertEqual(again.returncode, 0)
+            self.assertIn("Created in", again.stdout)
+            self.assertIn("WARNING", again.stdout)
+            now = {p.name: p.read_text() for p in folder.iterdir()}
+            self.assertNotEqual(now.pop("hash_key"), values["hash_key"])
+            self.assertEqual(now, {k: v for k, v in values.items() if k != "hash_key"})
+
+    def test_an_older_installation_gets_only_its_backup_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("field_key", "hash_key", "db_password"):
+                (Path(folder) / name).write_text(name)
+            first, second = self.run_keys(folder), self.run_keys(folder)
+            self.assertIn("Created in", first.stdout)
+            self.assertNotIn("WARNING", first.stdout)
+            self.assertIn("Nothing was missing", second.stdout)
+            self.assertEqual((Path(folder) / "field_key").read_text(), "field_key")
+            self.assertEqual(len(base64.b64decode((Path(folder) / "backup_key").read_text())), 32)
 
     def test_missing_or_damaged_key_is_named(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "SECRETS", Path(folder)):

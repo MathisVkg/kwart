@@ -7,11 +7,13 @@ import { text } from 'node:stream/consumers';
 import { chromium } from 'playwright-core';
 import { documents } from './documents.mjs';
 import { entries } from './entries.mjs';
+import { https } from './https.mjs';
+import { settings } from './settings.mjs';
 
 // BASE is the address in the browser, HERE where it really is: a browser treats localhost more kindly than other addresses.
-const HERE = `http://localhost:${process.env.KWART_PORT ?? 3100}`;
-const parts = (process.env.PARTS ?? 'pages,documents,entries').split(',');
-const BASE = process.env.KWART_URL ?? HERE;
+const HERE = process.env.HERE ?? `http://localhost:${process.env.KWART_PORT ?? 3100}`;
+const parts = (process.env.PARTS ?? 'pages,documents,entries,settings').split(',');
+const BASE = process.env.KWART_URL ?? HERE, SECURE = BASE.startsWith('https:'), COOKIE = SECURE ? '__Host-kwart' : 'kwart';
 const EMAIL = 'someone@example.test', PASSWORD = 'four invented words here';
 const samples = JSON.parse(await text(process.stdin));
 const shots = new URL('../../local/shots/', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
@@ -25,7 +27,7 @@ const totp = (secret, shift = 0) => {
 	return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
 };
 
-const browser = await chromium.launch({ channel: 'msedge', args: [`--host-resolver-rules=MAP ${new URL(BASE).hostname} 127.0.0.1`] });
+const browser = await chromium.launch({ channel: 'msedge', args: [`--host-resolver-rules=MAP ${new URL(BASE).hostname} 127.0.0.1`, ...(process.env.CERTIFICATE ? [`--ignore-certificate-errors-spki-list=${process.env.CERTIFICATE}`] : [])] });
 const context = await browser.newContext({ viewport: { width: 1280, height: 770 } });
 const page = await context.newPage();
 page.setDefaultTimeout(8000);
@@ -71,22 +73,30 @@ try {
 	done('setup: account, authenticator, 10 recovery codes, overview');
 	assert.equal((await page.goto(`${BASE}/setup`)).status(), 404);
 	done('setup has disappeared');
+	// The first backup follows by itself. Until it is on the NAS, every page says so.
+	for (let i = 0; ; i++) {
+		await page.goto(BASE); await page.waitForLoadState('networkidle');
+		if (!await page.locator('.warning').count()) break;
+		assert.match(await page.textContent('.warning'), /There is no copy of your data on the NAS yet/);
+		assert.ok(i < 40, 'the first backup never arrived'); await page.waitForTimeout(500);
+	}
+	done('the first backup is made and copied by itself');
 
 	// Cookies and headers
 	const cookies = await context.cookies();
-	const session = cookies.find((c) => c.name === 'kwart');
-	assert.deepEqual([session.secure, session.httpOnly, session.sameSite], [false, true, 'Strict']);
+	const session = cookies.find((c) => c.name === COOKIE);
+	assert.deepEqual([session.secure, session.httpOnly, session.sameSite], [SECURE, true, 'Strict']);
 	assert.ok(Math.abs(session.expires - Date.now() / 1000 - 12 * 3600) < 60);
 	const headers = (await page.goto(BASE)).headers();
 	assert.match(headers['content-security-policy'], /default-src 'none'.*frame-ancestors 'none'/);
 	assert.doesNotMatch(headers['content-security-policy'], /unsafe-(inline|eval)|\*/);
 	assert.deepEqual([headers['x-frame-options'], headers['referrer-policy'], headers['cache-control']], ['DENY', 'same-origin', 'no-store']);
-	assert.equal(headers['strict-transport-security'], undefined);
+	assert.match(headers['strict-transport-security'] ?? 'none', SECURE ? /^max-age=\d{8,}$/ : /^none$/);   // for this name only
 	done('cookie and security headers');
-	for (const origin of ['http://evil.example', BASE.replace('http:', 'https:'), BASE.replace(/\d+$/, '9999'), 'null', undefined]) {
+	for (const origin of ['http://evil.example', BASE.replace(/^https?:/, SECURE ? 'http:' : 'https:'), BASE.replace(/\d+$/, '9999'), 'null', undefined]) {
 		for (const path of ['/theme', '/sign-out', '/sign-in']) {
 			const answer = await fetch(HERE + path, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ theme: 'light' }),
-				headers: { cookie: `kwart=${session.value}`, ...(origin ? { origin } : {}) } });
+				headers: { cookie: `${COOKIE}=${session.value}`, ...(origin ? { origin } : {}) } });
 			assert.equal(answer.status, 403, `${origin} ${path}`);
 		}
 	}
@@ -94,7 +104,7 @@ try {
 	done('forms from another site are refused');
 
 	// Every page: sizes, themes, keyboard
-	const pages = { overview: '/', entries: '/entries', new: '/entries/new', deleted: '/entries/deleted', add: '/add', vat: '/vat', recurring: '/recurring', settings: '/settings' };
+	const pages = { overview: '/', entries: '/entries', new: '/entries/new', deleted: '/entries/deleted', add: '/add', vat: '/vat', recurring: '/recurring', settings: '/settings', categories: '/settings/categories', backups: '/settings/backups' };
 	if (parts.includes('pages')) {
 	for (const now of ['dark', 'light']) {
 		if (now === 'light') { await page.goto(BASE); await menu(); await shot('menu-dark'); await page.click('.menu form[action="/theme"] button'); await page.waitForSelector('html[data-theme=light]'); await menu(); await shot('menu-light'); }
@@ -116,8 +126,8 @@ try {
 		}
 		await page.setViewportSize({ width: 1280, height: 770 });
 	}
-	done('8 pages at 1600, 1280, 760, 390 and 320 px in both themes, nothing scrolls sideways');
-	const html = await (await fetch(HERE, { headers: { cookie: `kwart=${session.value}` } })).text();
+	done('10 pages at 1600, 1280, 760, 390 and 320 px in both themes, nothing scrolls sideways');
+	const html = await (await fetch(HERE, { headers: { cookie: `${COOKIE}=${session.value}` } })).text();
 	assert.match(html, /<html lang="en" data-theme="light">/);
 	done('the theme is in the first HTML, so it never flashes');
 
@@ -152,13 +162,15 @@ try {
 	done('the account menu works with the keyboard, and closes with Escape, on leaving it and on a click beside it');
 	} else { await page.goto(`${BASE}/settings`); await page.click('main form[action="/theme"] button'); await page.waitForSelector('html[data-theme=light]'); }
 
+	if (SECURE) await https({ here: HERE, base: BASE, done });
 	if (parts.includes('documents')) await documents({ page, base: BASE, samples, shot, fits, done });
+	if (parts.includes('settings')) await settings({ page, base: BASE, shot, fits, done });
 	if (parts.includes('entries')) await entries({ page, base: BASE, samples, shot, fits, done });
 
 	// Signing out and in again
 	await signOut();
 	assert.equal(await theme(), 'light'); await shot('sign-in-light');
-	const old = await fetch(HERE, { redirect: 'manual', headers: { cookie: `kwart=${session.value}` } });
+	const old = await fetch(HERE, { redirect: 'manual', headers: { cookie: `${COOKIE}=${session.value}` } });
 	assert.equal(old.headers.get('location'), '/sign-in');
 	for (const path of Object.values(pages)) { await page.goto(BASE + path); await at('/sign-in'); }
 	done('sign-out ends the session on the server too, and every page asks to sign in');

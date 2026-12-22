@@ -3,6 +3,8 @@
 	import { page } from '$app/state';
 	import PaidDialog from '#lib/components/PaidDialog.svelte';
 	import Problem from '#lib/components/Problem.svelte';
+	import Summary from '#lib/components/Summary.svelte';
+	import { summary } from '#lib/amounts.ts';
 	import { countries } from '#lib/documents.ts';
 	import { paymentLong } from '#lib/entries.ts';
 	import { formatAmount, formatDate, formatPercent } from '#lib/format.ts';
@@ -57,6 +59,7 @@
 		{/if}
 		<button type="button" class="button quiet" onclick={() => removing.showModal()}>{t('entry.delete')}</button>
 	</div>
+	<Summary short direction={entry.direction} treatment={entry.vat_treatment} summary={summary(entry.direction, entry.vat_treatment, entry.lines)} />
 	<dl>
 		{#each rows as [name, value] (name)}<div><dt>{t(`fields.${name}` as Key)}</dt><dd>{value}</dd></div>{/each}
 	</dl>
@@ -87,6 +90,8 @@
 	<h2 id="remove-title">{t('entry.deleteAsk', { name: entry.name, total: formatAmount(entry.total), date: formatDate(entry.invoice_date) })}</h2>
 	<p>{t('entry.deleteHelp')}</p>
 	<form class="choices" method="POST" action="?/remove" use:enhance>
+		<!-- The filters of the list come along in the form: an action has its own address. -->
+		<input type="hidden" name="id" value={entry.id} />
 		<input type="hidden" name="list" value={page.url.searchParams.toString()} />
 		<button class="button">{t('entry.deleteYes')}</button>
 		<!-- svelte-ignore a11y_autofocus -->

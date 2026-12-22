@@ -101,7 +101,7 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	await page.locator('#party_name').pressSequentially('eclair'); await page.locator('#contacts li').waitFor(); await picture('contacts-dark');
 	await page.locator('#contacts li').click();
 	assert.deepEqual(await values('party_name', 'category', 'line-0-deductible'), ['Motorent Éclair', 'car_fuel', '50']);
-	await fill({ invoice_number: 'mr-12-2204', invoice_date: typed(today), 'line-0-net': '100' }); await page.selectOption('#doc_type', 'credit_note');
+	await fill({ invoice_number: 'mr 12/22.04', invoice_date: typed(today), 'line-0-net': '100' }); await page.selectOption('#doc_type', 'credit_note');
 	assert.match(await money(), /− € 121,00/);
 	await button('Save entry').click(); await page.locator('.ask').waitFor(); await picture('new-duplicate-dark');
 	assert.match(await page.textContent('.ask'), /already have/);
@@ -132,7 +132,7 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	// Paying, correcting, deleting
 	await go(`/entries?period=${today.slice(0, 4)}&show=out`); await row('Overdue').first().waitFor();
 	await page.getByRole('button', { name: 'Mark Motorent Éclair as paid' }).last().click(); await picture('paid-dark');
-	assert.equal((await values('paid-on'))[0], typed(today)); await page.fill('#paid-on', typed(today, 1)); await page.locator('dialog .button').first().click();
+	assert.equal((await values('paid-on'))[0], typed(today, -2)); await page.fill('#paid-on', typed(today, 1)); await page.locator('dialog .button').first().click();
 	assert.match(await page.textContent('dialog [role=alert]'), /future/);
 	await page.fill('#paid-on', typed(today, -1)); await page.locator('dialog .button').first().click();
 	await page.locator('dialog[open]').waitFor({ state: 'detached' }).catch(() => {}); await search('equipe', 1); assert.match(page.url(), /period=\d{4}&show=out$/);
@@ -140,8 +140,12 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	await row('Motorent').getByRole('link').click(); await page.waitForURL(/\/entries\/\d+\?/); await ready();
 	const where = page.url().replace(/\?.*/, '');
 	assert.match(await page.locator('main').innerText(), /Typed by hand/); assert.match(await page.textContent('.status'), new RegExp(`Paid ${typed(today, -1)}`));
+	// The same summary as the form showed, and the due date again as the proposal
+	const summed = async () => (await page.innerText('main section[aria-label]')).replace(/\s+/g, ' ').trim();
+	assert.equal(await summed(), 'VAT you get back € 43,30 Real cost € 455,70');
 	await picture('entry-page-dark');
 	await button('Mark as not paid').click(); await button('Mark as paid').waitFor(); assert.match(await page.textContent('.status'), /Overdue/);
+	await button('Mark as paid').click(); assert.equal((await values('paid-on'))[0], typed(today, -2)); await page.keyboard.press('Escape');
 	await page.getByRole('link', { name: 'Edit', exact: true }).click(); await page.waitForURL(/\/edit/); await ready(); await picture('edit-dark');
 	assert.deepEqual(await values('party_name', 'invoice_number', 'line-0-net', 'line-0-vat', 'line-0-total', 'line-0-deductible', 'note'),
 		['Motorent Éclair', 'MR-12-2204', '412,40', '86,60', '499,00', '50', "Dîner d'équipe"]);
@@ -154,6 +158,25 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	assert.equal((await page.goto(where)).status(), 404); await page.goBack(); await ready(); assert.match(page.url(), /period=\d{4}&show=out&deleted=/);
 	await button('Undo').click(); await button('Yes, restore it').click(); await page.getByText('Entry restored.').waitFor(); assert.match(await said('605,00'), /Motorent/);
 	done('mark as paid and undo it, edit, delete with a confirmation, and undo');
+
+	// The bin at the end of a row: at once, and back with Undo
+	const bin = (name) => page.getByRole('button', { name });
+	const total = await page.locator('tbody tr').count();
+	await row('credit note').hover();
+	const look = await row('credit note').evaluate((tr) => {
+		const [first, last] = [tr.cells[0], tr.cells[6]], edge = tr.getBoundingClientRect(), panel = document.createElement('i');
+		panel.style.background = 'var(--panel)'; document.body.append(panel); const colour = getComputedStyle(panel).backgroundColor; panel.remove();
+		const icon = last.querySelector('button').getBoundingClientRect(), main = document.querySelector('.head').getBoundingClientRect();
+		return { hover: getComputedStyle(tr).backgroundColor === colour, left: getComputedStyle(first).paddingLeft, right: getComputedStyle(last).paddingRight, edges: [edge.left - main.left, edge.right - main.right], inside: edge.right - icon.right,
+			apart: icon.left - tr.querySelector('.payment button').getBoundingClientRect().right };
+	});
+	assert.deepEqual([look.hover, look.left, look.right, look.edges.map(Math.round)], [true, '16px', '16px', [0, 0]]); assert.ok(look.inside >= 16 && look.apart > 100, JSON.stringify(look));
+	await picture('row-hover-dark');
+	await bin(/^Delete Motorent Éclair, € 121,00, of \d/).or(bin(/^Delete Motorent Éclair, −.€.121,00, of \d/)).click(); await page.waitForURL(/deleted=\d+/);
+	assert.equal(await page.locator('dialog[open]').count(), 0); await page.getByText('Motorent Éclair deleted.').waitFor();
+	await page.waitForFunction((n) => document.querySelectorAll('tbody tr').length === n, total - 1); await picture('bin-undo-dark');
+	await button('Undo').click(); await button('Yes, restore it').click(); await page.getByText('Entry restored.').waitFor(); await page.waitForFunction((n) => document.querySelectorAll('tbody tr').length === n, total);
+	done('the bin deletes at once with Undo, has a name, and sits apart from "Mark as paid"');
 
 	// Deleted entries, and one that has a double meanwhile
 	const remove = async () => { await go(where.replace(base, '')); await button('Delete').click(); await page.locator('dialog[open]').getByRole('button', { name: 'Delete' }).click(); await page.waitForURL(/deleted=/); };
@@ -193,6 +216,10 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	assert.match(await page.textContent('.total'), /242,00/);
 	await press('Delete'); assert.equal((await focused()).name, 'Keep it'); await reach('Delete', true); await page.keyboard.press('Enter');
 	await page.waitForURL(/deleted=/); await ready(); await press('Undo'); await page.getByText('Entry restored.').waitFor(); await ready();
+	// The bin too
+	const count = await page.locator('tbody tr').count(); await go('/entries'); await reach('search'); await page.keyboard.type('key-1'); await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1);
+	const label = await page.locator('tbody .bin button').getAttribute('aria-label'); await press(label); await page.waitForURL(/deleted=/); await ready();
+	await press('Undo'); await page.getByText('Entry restored.').waitFor(); await ready(); assert.ok(count);
 	done('the same with the keyboard only, always with a visible focus that the header never covers');
 
 	// The header, while scrolling through many entries
@@ -230,7 +257,7 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	await size(390, 844); await go('/add'); await page.getByRole('link', { name: 'Enter by hand' }).click(); await page.waitForURL(/\/new/); await ready();
 	await fill({ party_name: 'Fuel', invoice_date: typed(today), 'line-0-total': '84,50' }); await page.selectOption('#category', 'car_fuel');
 	await button('Save entry').click(); await listed(/saved=/); await picture('saved-row-phone-light');
-	assert.match((await page.innerText('tr.fresh')), /not paid yet/);
+	assert.match((await page.innerText('tr.fresh')), /not paid yet/); assert.equal(await page.locator('tbody .bin button').first().isVisible(), false);
 	await size(1280, 770); await go('/');
 	done('the new screens fit at 1600, 390 and 320 px in both themes, and an entry can be added on a phone');
 }

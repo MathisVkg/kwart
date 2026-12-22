@@ -2,11 +2,12 @@
 	import { enhance } from '$app/forms';
 	import { afterNavigate, goto } from '$app/navigation';
 	import Empty from '#lib/components/Empty.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import PaidDialog from '#lib/components/PaidDialog.svelte';
 	import Problem from '#lib/components/Problem.svelte';
 	import RestoreAsk from '#lib/components/RestoreAsk.svelte';
 	import { address, kind, near, paymentText, SHOWS, signed, type Choice, type List } from '#lib/entries.ts';
-	import { formatAmount, formatMonth, formatQuarter } from '#lib/format.ts';
+	import { formatAmount, formatDate, formatMonth, formatQuarter } from '#lib/format.ts';
 	import { categoryName, locale, t } from '#lib/i18n/index.ts';
 	import { beside, periodOf, resize, UNITS, type Period } from '#lib/period.ts';
 	import { memory } from '#lib/search.svelte.ts';
@@ -157,6 +158,7 @@
 					<tr>
 						<th>{t('entries.date')}</th><th>{t('fields.party_name')}</th><th>{t('fields.category')}</th><th>{t('entries.payment')}</th>
 						<th class="number">{t('review.vat')}</th><th class="number">{t('fields.total')}</th>
+						<th class="bin"><span class="visually-hidden">{t('entry.delete')}</span></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -177,6 +179,13 @@
 							</td>
 							<td class="vat number">{formatAmount(row.vat, { symbol: false })}</td>
 							<td class={['sum', 'number', { in: signed(row) > 0 }]}>{formatAmount(signed(row), { symbol: false, sign: 'always' })}</td>
+							<td class="bin">
+								<form method="POST" action="?/remove" use:enhance>
+									<input type="hidden" name="id" value={row.id} />
+									<input type="hidden" name="list" value={address(choice).split('?')[1] ?? ''} />
+									<button aria-label={t('entries.deleteOne', { name: row.name, total: formatAmount(row.total), date: formatDate(row.date) })}><Icon name="bin" /></button>
+								</form>
+							</td>
 						</tr>
 					{/each}
 				</tbody>
@@ -387,7 +396,7 @@
 	}
 
 	th:nth-child(4) {
-		width: 23%;
+		width: 21%;
 	}
 
 	th,
@@ -396,6 +405,43 @@
 		padding: 0.3rem 1rem 0.3rem 0;
 		border-bottom: 1px solid var(--line);
 		overflow-wrap: anywhere;
+	}
+
+	/* Room inside the row, so its background doesn't touch the text. The rows themselves are as wide as the page. */
+	:is(th, td):first-child {
+		padding-left: 16px;
+	}
+
+	.bin {
+		width: 76px;
+		padding: 0 16px 0 16px;
+		text-align: right;
+	}
+
+	/* Above the link of the row, and on the other side from "Mark as paid". */
+	.bin button {
+		position: relative;
+		z-index: 1;
+		display: grid;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border: 0;
+		border-radius: 10px;
+		background: none;
+		color: var(--text-muted);
+		cursor: pointer;
+	}
+
+	.bin button:hover {
+		background: var(--track);
+		color: var(--out-text);
+	}
+
+	.bin button:focus-visible {
+		outline-offset: -3px;
+		border-radius: 10px;
 	}
 
 	.number {
@@ -530,10 +576,12 @@
 			display: block;
 		}
 
+		/* On a phone, deleting stays on the page of the entry. */
 		thead,
 		.date,
 		.category,
 		.vat,
+		.bin,
 		.long {
 			display: none;
 		}
@@ -547,11 +595,12 @@
 			display: grid;
 			grid-template-columns: minmax(0, 1fr) auto;
 			column-gap: 1rem;
-			padding-block: 0.7rem;
+			padding: 0.7rem 16px;
 			border-bottom: 1px solid var(--line);
 		}
 
-		td {
+		td,
+		td:first-child {
 			height: auto;
 			padding: 0;
 			border: 0;

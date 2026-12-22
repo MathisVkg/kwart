@@ -8,6 +8,7 @@
 	import Control from '#lib/components/Control.svelte';
 	import Problem from '#lib/components/Problem.svelte';
 	import Sides from '#lib/components/Sides.svelte';
+	import Summary from '#lib/components/Summary.svelte';
 	import { countries, fieldName, problemText, TREATMENTS, TYPES, type Known } from '#lib/documents.ts';
 	import type { Choices, Entry } from '#lib/entries.ts';
 	import { EntryForm } from '#lib/entry-form.svelte.ts';
@@ -64,14 +65,6 @@
 	const optional = (field: string) => t('manual.optional', { field: fieldName(field) });
 	const texts = (keys: readonly string[], group: string) => keys.map((one) => ({ value: one, label: t(`${group}.${one}` as Key) }));
 	const places = untrack(() => [{ value: '', label: t('entry.none') }, ...countries(entry?.country)]);
-
-	/** Spec 5.1, in the words of the user. */
-	const rows = $derived.by(() => {
-		const { net, vat, due, back, cost } = form.summary;
-		if (form.direction === 'in') return [['aside', vat], ['yours', net]] as const;
-		if (due || form.treatment === 'reverse_charge_eu' || form.treatment === 'outside_eu') return [['due', due], ['deducted', back], ['cost', cost]] as const;
-		return form.treatment === 'exempt' ? ([['cost', cost]] as const) : ([['back', back], ['cost', cost]] as const);
-	});
 
 	// --- Leaving with something typed
 	let leaving = $state<HTMLDialogElement>()!;
@@ -152,13 +145,7 @@
 	</div>
 
 	<div class="panel">
-		<section aria-label={t('manual.summary')}>
-			<p class="muted">{fieldName('total')}</p>
-			<p class={['total', { long: Math.abs(form.summary.total) >= 1_000_000 }]}>{formatAmount(form.summary.total)}</p>
-			<dl>
-				{#each rows as [key, cents] (key)}<div><dt>{t(`manual.${key}`)}</dt><dd>{formatAmount(cents)}</dd></div>{/each}
-			</dl>
-		</section>
+		<Summary direction={form.direction} treatment={form.treatment} summary={form.summary} />
 		{#if duplicate}
 			<Ask title={known ? t('review.duplicate', { known }) : t('review.duplicateUnknown')}>
 				<p>{t('review.duplicateNumber')} <a href="/entries/{duplicate.id}" target="_blank">{t('add.seeEntry')}</a></p>
@@ -222,40 +209,6 @@
 		background: var(--panel);
 	}
 
-	.total {
-		font-size: clamp(2.4rem, 4.8vw, 3.9rem);
-		font-weight: 800;
-		font-stretch: 112%;
-		line-height: 1.1;
-		letter-spacing: -0.04em;
-		white-space: nowrap;
-	}
-
-	.total.long {
-		font-size: clamp(1.7rem, 3vw, 2.4rem);
-	}
-
-	dl {
-		margin: 1rem 0 0.4rem;
-	}
-
-	dl div {
-		display: flex;
-		justify-content: space-between;
-		gap: 1rem;
-		padding-block: 0.65rem;
-	}
-
-	dl div + div {
-		border-top: 1px solid var(--line);
-	}
-
-	dd {
-		margin: 0;
-		font-weight: 700;
-		white-space: nowrap;
-	}
-
 	.panel > .button {
 		min-height: 52px;
 	}
@@ -278,10 +231,6 @@
 
 		.panel {
 			padding: 22px 20px;
-		}
-
-		.total {
-			font-size: 3rem;
 		}
 	}
 </style>

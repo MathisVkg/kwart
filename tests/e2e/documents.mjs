@@ -161,11 +161,12 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	await page.fill('#total', '1.144,99');
 	assert.match(await page.textContent('.entry [role=status]'), /don't add up/); await shot('review-off-dark');
 	await page.fill('#total', '1144.05');
+	await page.getByLabel('Note').fill('Checked with the driver');
 	await answerAll(); await save(); await shot('saved-dark');
 	assert.equal(await page.getByRole('link', { name: /to confirm/ }).count(), 0);
 	assert.equal(inMemory(), 1);   // only the Peppol file is left, and it has no page images
 	await page.getByRole('link', { name: 'See the entry' }).click(); await page.waitForURL(/\/entries\/\d+$/);
-	assert.match(await page.textContent('.total'), /1\.144,05/); await shot('entry-dark'); await fits('entry');
+	assert.match(await page.textContent('.total'), /1\.144,05/); assert.match(await page.innerText('main'), /Checked with the driver/); await shot('entry-dark'); await fits('entry');
 	done('the question is answered, the entry is saved, and its document is gone from the server');
 
 	// The same file again

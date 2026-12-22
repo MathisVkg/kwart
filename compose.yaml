@@ -59,6 +59,29 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  # Encrypted copies of the database: every night, on this machine and on the NAS. It reaches only the database.
+  backup:
+    <<: *locked
+    build: *api-build
+    image: kwart-api
+    pull_policy: build
+    command: ["python", "-m", "kwart.backup.service"]
+    secrets: [backup_key, field_key, hash_key, db_password]
+    networks: [data]
+    volumes:
+      - ${KWART_BACKUP_DIR:-backups}:/backups
+      # The NAS is mounted in a folder INSIDE this one, called "backups". See docs/DEPLOY.md.
+      - ${KWART_NAS_DIR:-nas}:/nas
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "kwart.backup.service", "health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
   db:
     image: postgres:18-alpine
     restart: unless-stopped
@@ -80,7 +103,7 @@ services:
       start_period: 60s
       start_interval: 1s
 
-  # Creates the secrets, once: docker compose run --rm keys
+  # Creates the secrets that are missing: docker compose run --rm keys
   keys:
     build: *api-build
     image: kwart-api
@@ -115,8 +138,11 @@ networks:
 
 volumes:
   db:
+  backups:
+  nas:
 
 secrets:
   field_key: { file: "${KWART_SECRETS_DIR:-./local/secrets}/field_key" }
+  backup_key: { file: "${KWART_SECRETS_DIR:-./local/secrets}/backup_key" }
   hash_key: { file: "${KWART_SECRETS_DIR:-./local/secrets}/hash_key" }
   db_password: { file: "${KWART_SECRETS_DIR:-./local/secrets}/db_password" }

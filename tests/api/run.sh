@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
-tests=${*:-test_foundation.py test_sign_in.py test_documents.py test_entries.py}
+tests=${*:-test_foundation.py test_sign_in.py test_documents.py test_entries.py test_backups.py}
 name=kwart-test-$$   # its own names, so two runs don't meet
 docker build -q -t kwart-api-test . > /dev/null
 trap 'docker rm -f $name-db > /dev/null 2>&1; docker network rm $name > /dev/null 2>&1' EXIT
@@ -11,7 +11,7 @@ docker network create $name > /dev/null
 docker run -d --name $name-db --network $name --tmpfs /var/lib/postgresql -e POSTGRES_USER=kwart -e POSTGRES_DB=kwart \
   -e POSTGRES_PASSWORD=test postgres:18-alpine -c fsync=off > /dev/null
 docker run --rm --network $name -e TESTS="$tests" -e KWART_DB_HOST=$name-db -e KWART_SECRETS=/tmp/secrets \
-  --tmpfs /files:mode=0700 kwart-api-test sh -c '
+  --tmpfs /files:mode=0700 --tmpfs /small:size=300k kwart-api-test sh -c '
   python api/tools/keys.py generate /tmp/secrets > /dev/null && chmod 644 /tmp/secrets/db_password && echo test > /tmp/secrets/db_password &&
   python -c "
 import time

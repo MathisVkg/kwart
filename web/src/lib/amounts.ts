@@ -72,3 +72,10 @@ export function summary(direction: Direction, treatment: string, lines: SummaryL
 	const due = foreign ? sum(own) : 0;
 	return { total, net, vat, due, back, cost: total + due - back };
 }
+
+/** What a summary shows, by the names of the texts in `manual`. */
+export function summaryRows(direction: Direction, treatment: string, { net, vat, due, back, cost }: ReturnType<typeof summary>) {
+	if (direction === 'in') return [['aside', vat], ['yours', net]] as const;
+	if (isForeign(treatment)) return [['due', due], ['deducted', back], ['cost', cost]] as const;
+	return treatment === 'exempt' ? ([['cost', cost]] as const) : ([['back', back], ['cost', cost]] as const);
+}

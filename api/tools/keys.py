@@ -1,4 +1,4 @@
-"""Creates the secrets of Kwart. Needs nothing but Python, so it also runs outside the containers.
+"""Creates the secrets of Kwart that are missing. Needs nothing but Python, so it also runs outside the containers.
 
     python keys.py generate [folder]
 
@@ -16,25 +16,35 @@ def _new() -> dict[str, str]:
     def key() -> str:
         return base64.b64encode(secrets.token_bytes(32)).decode()
 
-    return {"field_key": f"1:{key()}", "hash_key": key(), "db_password": secrets.token_urlsafe(32)}
+    return {"field_key": f"1:{key()}", "hash_key": key(), "backup_key": key(), "db_password": secrets.token_urlsafe(32)}
 
 
 def generate(folder: Path) -> int:
     folder.mkdir(parents=True, exist_ok=True)
-    values = _new()
-    if existing := [name for name in values if (folder / name).exists()]:
-        print(f"Nothing written: {', '.join(existing)} already in {folder}.", file=sys.stderr)
-        print("Replacing keys makes the encrypted data unreadable. Move the old files away first if you are sure.", file=sys.stderr)
-        return 1
-    for name, value in values.items():
-        with open(folder / name, "x", encoding="ascii", newline="\n") as file:
+    created, kept = [], []
+    for name, value in _new().items():
+        try:
+            file = open(folder / name, "x", encoding="ascii", newline="\n")   # "x": never writes over a file
+        except FileExistsError:
+            kept.append(name)
+            continue
+        with file:
             file.write(value + "\n")
         # Readable by the containers, which run under different users. The folder keeps everyone else out.
         os.chmod(folder / name, 0o444)
+        created.append(name)
     os.chmod(folder, 0o700)
-    print(f"Written to {folder}: {', '.join(values)}")
-    print("IMPORTANT: without field_key and hash_key, the encrypted data is lost for good.")
-    print("Copy the three files to your password manager now.")
+    if kept:
+        print(f"Already in {folder}, left as they are: {', '.join(kept)}")
+    if not created:
+        print("Nothing was missing.")
+        return 0
+    print(f"Created in {folder}: {', '.join(created)}")
+    if kept and {"field_key", "hash_key", "db_password"} & set(created):
+        print("WARNING: a new key can't read data that was written with a lost one. If Kwart already has data,")
+        print("stop here, delete the files just created, and put the old ones back from your password manager.")
+    print("IMPORTANT: copy the new files to your password manager now. Without field_key and hash_key, the encrypted")
+    print("data is lost for good. Without backup_key, no backup can be opened.")
     return 0
 
 

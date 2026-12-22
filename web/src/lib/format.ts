@@ -57,6 +57,19 @@ export function formatMonth(iso: string, locale: string): string {
 	return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
 }
 
+/** A moment, as `22/12/2026, 03:15` in Belgium, wherever the server or the browser is. */
+export function formatMoment(iso: string): string {
+	const text = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Brussels' }).format(new Date(iso));
+	const [day, time] = text.split(' ');
+	return `${formatDate(day)},${NBSP}${time}`;
+}
+
+/** `12 KB` or `3,4 MB` */
+export function formatSize(bytes: number): string {
+	const kilobytes = Math.max(1, Math.round(bytes / 1000));
+	return kilobytes < 1000 ? `${kilobytes}${NBSP}KB` : `${formatAmount(Math.round(bytes / 10_000), { symbol: false }).slice(0, -1)}${NBSP}MB`;
+}
+
 /** Lower case, without accents or double spaces: to compare what is typed with a name. */
 export const fold = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 

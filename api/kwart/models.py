@@ -20,6 +20,10 @@ STATUSES = ("ok", "flagged", "missing", "calculated")
 DRAFT_STATES = ("duplicate", "waiting", "reading", "recognising", "ready", "failed")
 STAGES = ("setup", "code", "full")
 THEMES = ("dark", "light")
+RUN_KINDS = ("backup", "check")
+RUN_REASONS = ("night", "start", "asked", "retry", "restore", "week")
+RUN_STATES = ("asked", "running", "done", "failed")
+NAS_STATES = ("waiting", "done", "missed")
 
 
 def one_of(column: str, values: tuple[str, ...]) -> CheckConstraint:
@@ -238,3 +242,20 @@ class AuditLog(Base):
     record_table: Mapped[str | None] = mapped_column(Text)
     record_id: Mapped[int | None] = mapped_column(BigInteger)
     fields: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+
+
+class BackupRun(Base):
+    """One row per backup and per check. The service writes them, and the app only adds the ones the user asks for."""
+
+    __tablename__ = "backup_runs"
+    __table_args__ = (one_of("kind", RUN_KINDS), one_of("reason", RUN_REASONS), one_of("state", RUN_STATES), one_of("nas", NAS_STATES))
+    id: Mapped[int] = _id()
+    kind: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text)   # of the local copy, or of the check
+    started_at: Mapped[datetime] = _time()
+    finished_at: Mapped[datetime | None] = _time()
+    file_name: Mapped[str | None] = mapped_column(Text)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    nas: Mapped[str | None] = mapped_column(Text)   # empty for a check, and for a copy that isn't meant for the NAS
+    problem: Mapped[str | None] = mapped_column(Text, comment="What went wrong, as a key of the translations.")

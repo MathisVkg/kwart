@@ -1,6 +1,6 @@
 import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { problemText, type Known } from '#lib/documents.ts';
-import { address, SHOWS, type Entry, type List, type Show } from '#lib/entries.ts';
+import { address, kept, SHOWS, type Entry, type List, type Show } from '#lib/entries.ts';
 import { fold, searchedTotal } from '#lib/format.ts';
 import { categoryName } from '#lib/i18n/index.ts';
 import { parsePeriod, periodOf } from '#lib/period.ts';
@@ -47,6 +47,13 @@ export async function markPaid(event: RequestEvent) {
 	const answer = await call(event, 'PUT', `${numbered(form.get('id'))}/paid`, { paid_date: form.get('date') || null });
 	if (answer.status === 404) redirect(303, '/entries');
 	if (!answer.ok) return fail(answer.status, { problem: problemText(answer.data.problem ?? 'invalid') });
+}
+
+/** Deletes at once, from the list. The list then says so, with "Undo". */
+export async function remove(event: RequestEvent) {
+	const form = await event.request.formData();
+	const { ok } = await call(event, 'DELETE', numbered(form.get('id')));
+	redirect(303, address(kept(new URLSearchParams(String(form.get('list') ?? ''))), ok ? { deleted: Number(form.get('id')) } : {}));
 }
 
 /** Brings a deleted entry back, and shows it in the list. */

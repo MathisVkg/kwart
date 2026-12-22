@@ -60,6 +60,15 @@
 	</div>
 </header>
 
+{#if data.warnings.length}
+	<aside class="warning" aria-label={t('backups.title')}>
+		<div>
+			{#each data.warnings as warning (warning)}<p>{t(`backupWarnings.${warning}`)}</p>{/each}
+			<a href="/settings/backups">{t('backupWarnings.look')}</a>
+		</div>
+	</aside>
+{/if}
+
 <main id="content" class={{ review }} tabindex="-1">{@render children()}</main>
 
 <nav class={["bar", { review }]} aria-label={t('nav.main')}>
@@ -90,6 +99,33 @@
 		display: flex;
 		align-items: center;
 		height: calc(var(--header) - 1px);
+	}
+
+	.warning {
+		background: var(--ask);
+		color: var(--ask-text);
+	}
+
+	.warning div {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.2rem 1.2rem;
+		max-width: 1680px;
+		margin: 0 auto;
+		padding: 0.7rem 40px;
+	}
+
+	.warning p {
+		font-weight: 600;
+	}
+
+	.warning a {
+		color: inherit;
+		font-weight: 700;
+	}
+
+	.warning a:focus-visible {
+		outline-color: currentColor;
 	}
 
 	/* The space below the header, for every page. */
@@ -231,6 +267,7 @@
 
 	@media (max-width: 959px) {
 		.inside,
+		.warning div,
 		main {
 			padding-inline: 20px;
 		}

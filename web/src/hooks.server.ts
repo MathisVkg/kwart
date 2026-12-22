@@ -37,7 +37,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	locals.theme = savedTheme(cookies);
 	const token = sessionToken(cookies);
 	if (token && route.id !== '/health') {
-		const me = await api<{ email: string; theme: Theme }>(event, 'GET', '/me', { token });
+		const me = await api<NonNullable<App.Locals['user']>>(event, 'GET', '/me', { token });
 		if (me.ok) {
 			locals.user = me.data;
 			if (locals.theme !== me.data.theme) saveTheme(cookies, me.data.theme);

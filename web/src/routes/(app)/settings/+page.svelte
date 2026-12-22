@@ -21,6 +21,14 @@
 		<p class="muted">{t('settings.qualityHelp')}</p>
 	</section>
 	<section>
+		<h2><a href="/settings/categories">{t('categorySettings.title')}</a></h2>
+		<p class="muted">{t('settings.categoriesHelp')}</p>
+	</section>
+	<section>
+		<h2><a href="/settings/backups">{t('backups.title')}</a></h2>
+		<p class="muted">{t('settings.backupsHelp')}</p>
+	</section>
+	<section>
 		<h2>{t('settings.account')}</h2>
 		<p class="muted">{t('settings.signedIn', { email: data.email })}</p>
 		<div class="choices">

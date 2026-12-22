@@ -94,6 +94,7 @@ jobs:
           python3 api/tools/keys.py generate "$KWART_SECRETS_DIR"
           npm ci --prefix tests/e2e --no-audit --no-fund
           sh tests/e2e/run.sh
+          HTTPS=1 PARTS=https sh tests/e2e/run.sh
 
       # The images are public. .dockerignore keeps these files out; this makes sure of it.
       - name: Check that no private file is in an image
@@ -103,7 +104,7 @@ jobs:
             id=$(docker create "$image:$VERSION")
             files=$(docker cp "$id:/app" - | tar -t)
             docker rm "$id" > /dev/null
-            if grep -E '(^|/)(\.env[^/]*|local|private|secrets|field_key|hash_key|db_password)(/|$)' <<< "$files"; then
+            if grep -E '(^|/)(\.env[^/]*|local|private|secrets|field_key|hash_key|backup_key|db_password|[^/]*\.backup)(/|$)' <<< "$files"; then
               echo "::error::Private files in $image, see above. Nothing was published."
               exit 1
             fi

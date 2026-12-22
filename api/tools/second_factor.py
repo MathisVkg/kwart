@@ -1,4 +1,4 @@
-"""Replaces the authenticator after a lost phone. Run on the NAS only:
+"""Replaces the authenticator after a lost phone. Run on the server only:
 
     docker exec -it <api container> python -m tools.second_factor reset
 

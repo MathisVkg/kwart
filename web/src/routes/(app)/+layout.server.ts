@@ -1,4 +1,8 @@
 import type { LayoutServerLoad } from './$types.ts';
 
-/** The letter on the account button. */
-export const load: LayoutServerLoad = ({ locals }) => ({ initial: (locals.user?.email.trim()[0] ?? '').toUpperCase() });
+/** The letter on the account button, and what is wrong with the backups. The address is read so that every new page asks again. */
+export const load: LayoutServerLoad = ({ locals, url }) => ({
+	here: url.pathname,
+	initial: (locals.user?.email.trim()[0] ?? '').toUpperCase(),
+	warnings: locals.user?.backup_warnings ?? []
+});

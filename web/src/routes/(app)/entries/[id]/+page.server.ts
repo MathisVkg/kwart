@@ -1,6 +1,6 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { address, kept, type Entry } from '#lib/entries.ts';
-import { call, markPaid, numbered, today } from '#lib/server/entries.ts';
+import { call, markPaid, numbered, remove, today } from '#lib/server/entries.ts';
 import type { Actions, PageServerLoad } from './$types.ts';
 
 export const load: PageServerLoad = async (event) => {
@@ -18,10 +18,5 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions: Actions = {
 	paid: markPaid,
-	remove: async (event) => {
-		// The filters of the list come along in the form: an action has its own address.
-		const choice = kept(new URLSearchParams(String((await event.request.formData()).get('list') ?? '')));
-		const { ok } = await call(event, 'DELETE', numbered(event.params.id));
-		redirect(303, address(choice, ok ? { deleted: event.params.id } : {}));
-	}
+	remove
 };

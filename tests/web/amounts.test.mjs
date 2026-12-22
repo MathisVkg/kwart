@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advice, solve, summary, withoutVat } from '../../web/src/lib/amounts.ts';
+import { advice, solve, summary, summaryRows, withoutVat } from '../../web/src/lib/amounts.ts';
 
 const typed = (...names) => ({ net: names.includes('net'), vat: names.includes('vat'), total: names.includes('total') });
 const given = (net, vat, total) => ({ net, vat, total });
@@ -58,4 +58,14 @@ test('the summary, for every case of the spec', () => {
 	assert.deepEqual([income.total, income.vat, income.net, income.back], [484000, 84000, 400000, 0]);
 	// A credit note gives everything back.
 	assert.deepEqual(summary('out', 'belgium', [line(-41240, 2100, -8660, 5000)]), { total: -49900, net: -41240, vat: -8660, due: 0, back: -4330, cost: -45570 });
+});
+test('the form and the page of an entry show the same summary', () => {
+	const lines = [{ net: 41240, rate: 2100, vat: 8660, deductible: 5000 }];
+	const rows = (direction, treatment) => summaryRows(direction, treatment, summary(direction, treatment, lines));
+	assert.deepEqual(rows('out', 'belgium'), [['back', 4330], ['cost', 45570]]);
+	assert.deepEqual(rows('out', 'exempt'), [['cost', 49900]]);
+	assert.deepEqual(rows('in', 'belgium'), [['aside', 8660], ['yours', 41240]]);
+	assert.deepEqual(rows('out', 'outside_eu').map(([name]) => name), ['due', 'deducted', 'cost']);
+	const credit = [{ net: -41240, rate: 2100, vat: -8660, deductible: 5000 }];   // stored as negative amounts
+	assert.deepEqual(summaryRows('out', 'belgium', summary('out', 'belgium', credit)), [['back', -4330], ['cost', -45570]]);
 });

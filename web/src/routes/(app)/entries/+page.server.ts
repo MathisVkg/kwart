@@ -1,5 +1,5 @@
 import type { DeletedEntry } from '#lib/entries.ts';
-import { call, chosen, find, markPaid, restore, today } from '#lib/server/entries.ts';
+import { call, chosen, find, markPaid, remove, restore, today } from '#lib/server/entries.ts';
 import type { Actions, PageServerLoad } from './$types.ts';
 
 export const load: PageServerLoad = async (event) => {
@@ -18,4 +18,4 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
-export const actions: Actions = { paid: markPaid, restore };
+export const actions: Actions = { paid: markPaid, remove, restore };

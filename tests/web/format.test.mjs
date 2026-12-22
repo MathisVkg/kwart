@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { share } from '../../web/src/lib/amounts.ts';
-import { formatAmount, formatDate, formatLongDate, formatPercent, formatQuarter, parseAmount, parseDate, parsePercent } from '../../web/src/lib/format.ts';
+import { formatAmount, formatDate, formatLongDate, formatMoment, formatPercent, formatQuarter, formatSize, parseAmount, parseDate, parsePercent } from '../../web/src/lib/format.ts';
 
 const plain = (text) => text.replaceAll('\u00a0', ' ');
 const amount = (...args) => plain(formatAmount(...args));
@@ -56,4 +56,11 @@ test('dates as people type them', () => {
 test('a share of an amount is rounded half up, both ways', () => {
 	const shares = [[48000, 2100], [250, 2100], [-250, 2100], [1, 5000], [99999999999, 10000]].map((pair) => share(...pair));
 	assert.deepEqual(shares, [10080, 53, -53, 1, 99999999999]);
+});
+test('a moment is shown in Belgian time, wherever the server is', () => {
+	assert.equal(plain(formatMoment('2026-12-23T02:15:00Z')), '23/12/2026, 03:15');
+	assert.equal(plain(formatMoment('2026-07-01T22:30:00+00:00')), '02/07/2026, 00:30');
+});
+test('sizes', () => {
+	assert.deepEqual([400, 12_345, 999_400, 1_000_000, 3_449_000, 1_234_567_890].map((n) => plain(formatSize(n))), ['1 KB', '12 KB', '999 KB', '1,0 MB', '3,4 MB', '1.234,5 MB']);
 });

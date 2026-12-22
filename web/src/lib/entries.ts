@@ -86,6 +86,9 @@ export interface Choices {
 /** An expense lowers what is left, and a credit note does the opposite. */
 export const signed = (entry: { direction: Direction; total: number }) => (entry.direction === 'in' ? entry.total : -entry.total);
 
+/** When an entry was probably paid: on its due date once that has passed, otherwise today. */
+export const proposedPayment = (payment: Payment, today: string) => (payment.status === 'overdue' && payment.date ? payment.date : today);
+
 /** `Software, reverse charge`, and whether it is a credit note. */
 export function kind(row: { category: string; vat_treatment: string; type: string }): string {
 	return [

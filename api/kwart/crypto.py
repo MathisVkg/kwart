@@ -28,7 +28,7 @@ class DecryptError(Exception):
     """The key is not the one the data was written with, or the data was changed."""
 
 
-def _key(name: str, text: str) -> bytes:
+def read_key(name: str, text: str) -> bytes:
     try:
         key = base64.b64decode(text.strip(), validate=True)
     except (binascii.Error, ValueError):
@@ -42,16 +42,17 @@ class Keys:
     """`field_key` holds one line per key, 'version:key'. The highest version writes, all of them read."""
 
     def __init__(self, field_text: str, hash_text: str):
-        self._ciphers: dict[int, AESGCM] = {}
+        self._raw: dict[int, bytes] = {}
         for line in field_text.split():
             version, _, text = line.partition(":")
-            if not version.isdecimal() or not 1 <= int(version) <= 255 or int(version) in self._ciphers:
+            if not version.isdecimal() or not 1 <= int(version) <= 255 or int(version) in self._raw:
                 raise ConfigError("The secret 'field_key' is not valid ('version:key' lines expected, version 1 to 255).")
-            self._ciphers[int(version)] = AESGCM(_key("field_key", text))
-        if not self._ciphers:
+            self._raw[int(version)] = read_key("field_key", text)
+        if not self._raw:
             raise ConfigError("The secret 'field_key' is empty.")
+        self._ciphers = {version: AESGCM(key) for version, key in self._raw.items()}
         self._current = max(self._ciphers)
-        self._hash_key = _key("hash_key", hash_text)
+        self._hash_key = read_key("hash_key", hash_text)
 
     def encrypt(self, text: str, place: str) -> bytes:
         """`place` is the table and column. A value copied to another column can't be decrypted there."""
@@ -67,6 +68,12 @@ class Keys:
             return cipher.decrypt(data[1:1 + NONCE], data[1 + NONCE:], data[:1] + place.encode()).decode()
         except (InvalidTag, ValueError):
             raise DecryptError(f"Wrong key or changed data in {place}") from None
+
+    def checks(self) -> dict:
+        """A small value per key, to recognise it later. It says nothing about the key itself."""
+        def check(key: bytes) -> str:
+            return hmac.digest(key, b"kwart: which key", hashlib.sha256)[:16].hex()
+        return {"field_key": {str(version): check(key) for version, key in self._raw.items()}, "hash_key": check(self._hash_key)}
 
     def digest(self, kind: str, data: bytes) -> bytes:
         """HMAC-SHA256. `kind` keeps equal values of different kinds from having the same hash."""
@@ -84,7 +91,9 @@ def vat_hash(number: str) -> bytes:
 
 
 def invoice_number_hash(number: str) -> bytes:
-    return keys().digest("invoice", re.sub(r"\s", "", unicodedata.normalize("NFKC", number)).casefold().encode())
+    """Spec 3.3: the same hash for 'MR-12', 'mr 12' and 'MR/12.'. Only letters and digits count, unless there are none."""
+    text = unicodedata.normalize("NFKC", number).casefold()
+    return keys().digest("invoice", (re.sub(r"[\W_]", "", text) or re.sub(r"\s", "", text)).encode())
 
 
 def name_hash(plain_name: str) -> bytes:

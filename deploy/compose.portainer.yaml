@@ -18,7 +18,7 @@ services:
   web:
     <<: *locked
     image: ghcr.io/mathisvkg/kwart-web:${KWART_VERSION:-latest}
-    pull_policy: always   # "latest" changes: never settle for the copy already on the NAS
+    pull_policy: always   # "latest" changes: never settle for the copy already here
     environment:
       ORIGIN: ${KWART_URL:?set it to the address in the browser}
       KWART_API_URL: http://api:8000
@@ -59,6 +59,35 @@ services:
       start_period: 60s
       start_interval: 1s
 
+  # Encrypted copies of the database: every night, on this machine and on the NAS. It reaches only the database.
+  backup:
+    <<: *locked
+    image: ghcr.io/mathisvkg/kwart-api:${KWART_VERSION:-latest}
+    pull_policy: always
+    command: ["python", "-m", "kwart.backup.service"]
+    secrets: [backup_key, field_key, hash_key, db_password]
+    networks: [data]
+    volumes:
+      - type: bind
+        source: ${KWART_BACKUP_DIR:-/opt/kwart/backups}
+        target: /backups
+        bind: { create_host_path: false }
+      # The NAS is mounted in a folder INSIDE this one, called "backups". With rslave, a mount that goes and comes
+      # back is seen here too, without restarting anything.
+      - type: bind
+        source: ${KWART_NAS_DIR:-/mnt/kwart}
+        target: /nas
+        bind: { create_host_path: false, propagation: rslave }
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "kwart.backup.service", "health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
   db:
     image: postgres:18-alpine
     restart: unless-stopped
@@ -70,7 +99,7 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets: [db_password]
     volumes:
-      - ${KWART_DB_DIR:?set it to the database folder on the NAS}:/var/lib/postgresql
+      - ${KWART_DB_DIR:?set it to the database folder}:/var/lib/postgresql
     networks: [data]
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kwart", "-d", "kwart"]
@@ -86,6 +115,7 @@ networks:
   data: { internal: true }
 
 secrets:
-  field_key: { file: "${KWART_SECRETS_DIR:?set it to the folder of the keys on the NAS}/field_key" }
+  field_key: { file: "${KWART_SECRETS_DIR:?set it to the folder of the keys}/field_key" }
+  backup_key: { file: "${KWART_SECRETS_DIR}/backup_key" }
   hash_key: { file: "${KWART_SECRETS_DIR}/hash_key" }
   db_password: { file: "${KWART_SECRETS_DIR}/db_password" }

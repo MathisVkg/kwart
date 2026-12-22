@@ -6,4 +6,6 @@
 **/secrets
 **/field_key
 **/hash_key
+**/backup_key
+**/*.backup
 **/db_password

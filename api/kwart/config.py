@@ -27,9 +27,9 @@ def read_secret(name: str) -> str:
     return text
 
 
-def database_url() -> URL:
+def database_url(name: str | None = None) -> URL:
     env = os.environ.get
     return URL.create(
         "postgresql+psycopg", env("KWART_DB_USER", "kwart"), read_secret("db_password"),
-        env("KWART_DB_HOST", "db"), int(env("KWART_DB_PORT", "5432")), env("KWART_DB_NAME", "kwart"),
+        env("KWART_DB_HOST", "db"), int(env("KWART_DB_PORT", "5432")), name or env("KWART_DB_NAME", "kwart"),
     )

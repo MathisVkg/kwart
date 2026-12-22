@@ -39,3 +39,14 @@ test('everything the API can answer has a text', () => {
 	assert.ok(fields.length > 8);
 	for (const field of fields) assert.ok(en.fields[field], `fields.${field}`);
 });
+test('everything that can go wrong with a backup has a text', () => {
+	const words = readFileSync(new URL('../../api/kwart/backup/__init__.py', import.meta.url), 'utf8').match(/WORDS = \{([^]*?)\n\}/)[1];
+	const keys = [...words.matchAll(/^    "(\w+)":/gm)].map((m) => m[1]);
+	const onlyWhenRestoring = ['field_key', 'hash_key', 'newer'];   // said by the command, never by the interface
+	assert.deepEqual(keys.filter((key) => !onlyWhenRestoring.includes(key)).toSorted(), Object.keys(en.backupProblems).toSorted());
+	const models = readFileSync(new URL('../../api/kwart/models.py', import.meta.url), 'utf8');
+	const values = (name) => [...models.match(new RegExp(`^${name} = \\((.*)\\)`, 'm'))[1].matchAll(/"(\w+)"/g)].map((m) => m[1]).toSorted();
+	assert.deepEqual(values('RUN_REASONS'), Object.keys(en.backups.reasons).toSorted());
+	assert.deepEqual(values('RUN_STATES'), Object.keys(en.backups.here).toSorted());
+	assert.deepEqual([...values('NAS_STATES'), 'none'].toSorted(), Object.keys(en.backups.there).toSorted());
+});

@@ -192,7 +192,7 @@
 					: null
 	);
 
-	const entry = $derived(JSON.stringify({ ...form.values, note: undefined, confirmed, duplicate_ok: different === identity }));
+	const entry = $derived(JSON.stringify({ ...form.values, confirmed, duplicate_ok: different === identity }));
 
 	function show(id: string) {
 		editing = true;
@@ -375,6 +375,7 @@
 			</div>
 			<h2>{t('review.amounts')}</h2>
 			{@render field('vat_lines', '')}
+			<Control id="note" label={t('manual.optional', { field: fieldName('note') })} bind:value={form.note} multiline maxlength={2000} onfocus={() => (focused = null)} />
 		</div>
 		{#if form.summary.due}
 			{const { due, back } = $derived(form.summary)}
