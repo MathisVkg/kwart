@@ -22,7 +22,7 @@ from kwart.db import engine, open_db  # noqa: E402
 from kwart.models import AuditLog, Contact, Draft, Entry, EntryLine, ExtractionStat, User  # noqa: E402
 
 START = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
-TABLES = "audit_log, sessions, users, extraction_stats, drafts, entry_lines, entries, recurring_rules, contacts, company"
+TABLES = "audit_log, sessions, users, extraction_stats, drafts, entry_lines, entries, recurring_rules, contacts, company, vat_reminders"
 
 
 def empty():

@@ -20,7 +20,7 @@ const pairs = [
 	['in-text', 'bg', TEXT], ['in-text', 'panel', TEXT], ['out-text', 'bg', TEXT], ['out-text', 'panel', TEXT],
 	['action-text', 'action', TEXT], ['ask-text', 'ask', TEXT], ['ask-paper', 'ask-text', TEXT], ['ask-text', 'out', TEXT],
 	['in-text', 'in-soft', TEXT], ['out-text', 'out-soft', TEXT], ['action', 'bg', TEXT], ['action', 'panel', TEXT], ['bg', 'text', TEXT],
-	['line-strong', 'bg', SHAPE], ['line-strong', 'panel', SHAPE], ['in-text', 'track', SHAPE], ['qr-ink', 'qr-paper', TEXT]
+	['text', 'track-rest', TEXT], ['line-strong', 'bg', SHAPE], ['line-strong', 'panel', SHAPE], ['in-text', 'track', SHAPE], ['qr-ink', 'qr-paper', TEXT]
 ];
 const value = (theme, name) => { const v = themes[theme][name]; const ref = /var\(--(.+)\)/.exec(v); return ref ? themes[theme][ref[1]] : v; };
 

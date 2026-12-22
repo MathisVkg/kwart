@@ -106,7 +106,12 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	await button('Save entry').click(); await page.locator('.ask').waitFor(); await picture('new-duplicate-dark');
 	assert.match(await page.textContent('.ask'), /already have/);
 	await fill({ invoice_number: 'CN-1' }); assert.equal(await page.locator('.ask').count(), 0);
-	await fill({ invoice_number: 'MR-12-2204' }); await button('Save entry').click(); await button("Yes, it's a different one").click(); await listed(/saved=/);
+	// With a slow answer: the question of the earlier attempt must not come back before the new answer is here
+	const slow = async (route) => { if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1000)); await route.continue(); };
+	await page.route('**/entries/new*', slow);
+	await fill({ invoice_number: 'MR-12-2204' }); await button('Save entry').click(); await page.waitForTimeout(400); assert.equal(await page.locator('.ask').count(), 0);
+	await page.locator('.ask').waitFor(); await page.unroute('**/entries/new*', slow);
+	await button("Yes, it's a different one").click(); await listed(/saved=/);
 	assert.match(await said('credit note'), /\+ 121,00/);
 	done('a known contact fills in the rest, the same number is asked, and a credit note is typed without a minus');
 

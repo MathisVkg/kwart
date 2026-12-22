@@ -151,6 +151,10 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	assert.deepEqual([await page.inputValue('#vat_treatment'), await page.inputValue('#line-0-deductible'), await page.inputValue('#line-1-deductible')], ['exempt', '0', '35']);
 	assert.match(await page.textContent('.ask'), /2 things to confirm/);
 	await page.selectOption('#category', 'software'); assert.deepEqual([await page.inputValue('#vat_treatment'), await page.inputValue('#line-0-deductible')], ['belgium', '100']);
+	// The payment of the VAT itself would count twice: said, and nothing more
+	assert.equal(await page.getByText("Don't enter your VAT payment here.").count(), 0);
+	await page.selectOption('#category', 'taxes_contributions'); await page.getByText("Don't enter your VAT payment here.").waitFor(); await shot('review-vat-payment-dark');
+	await page.selectOption('#category', 'software');
 	assert.match(await page.textContent('.ask'), /One thing to confirm/);
 	await page.fill('#line-1-deductible', '100');
 	await page.selectOption('#category', 'software'); assert.equal(await page.inputValue('#line-0-deductible'), '100');
@@ -311,7 +315,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	assert.match(await page.textContent('.types'), /Peppol XML.*PDF.*Photos and scans/s);
 	await size(390, 844); await fits('quality'); await shot('quality-phone'); await page.goto(`${base}/settings`); await fits('settings'); await shot('settings-phone');
 	await size(1280, 770);
-	await page.goto(base); await page.getByText('Your figures will show here once the overview is built.').waitFor(); assert.doesNotMatch(await page.textContent('.overview section'), /\d/); await shot('overview-later');
+	await page.goto(base); await page.getByText('Kept this quarter, after VAT').waitFor();
 	done('settings and the quality page');
 	await theme('light'); await page.goto(base);
 }

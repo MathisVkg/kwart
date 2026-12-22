@@ -1,0 +1,15 @@
+# Only for the browser tests: the overview takes its date from /tmp/clock when that file exists, so it can be any day of the year.
+services:
+  api:
+    command:
+      - python
+      - -c
+      - |
+        from datetime import datetime
+        from pathlib import Path
+        from kwart import overview, start
+        clock = Path("/tmp/clock")
+        def on_that_day(work):
+            return lambda *given: work(*given[:-1], datetime.fromisoformat(clock.read_text().strip()) if clock.exists() else given[-1])
+        overview.overview, overview.vat_return_done = on_that_day(overview.overview), on_that_day(overview.vat_return_done)
+        start.main()

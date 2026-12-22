@@ -64,3 +64,10 @@ test('a moment is shown in Belgian time, wherever the server is', () => {
 test('sizes', () => {
 	assert.deepEqual([400, 12_345, 999_400, 1_000_000, 3_449_000, 1_234_567_890].map((n) => plain(formatSize(n))), ['1 KB', '12 KB', '999 KB', '1,0 MB', '3,4 MB', '1.234,5 MB']);
 });
+test('whole euros, to the nearest', async () => {
+	const { formatWhole } = await import('../../web/src/lib/format.ts');
+	const plain = (cents, options) => formatWhole(cents, options).replace(/\u00a0/g, ' ');
+	assert.deepEqual([2124775, 774240, 50, 49, 0, -19105, -49, -50, 123456700].map((cents) => plain(cents)),
+		['€ 21.248', '€ 7.742', '€ 1', '€ 0', '€ 0', '− € 191', '€ 0', '− € 1', '€ 1.234.567']);
+	assert.equal(plain(1124000, { symbol: false }), '11.240');
+});

@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session as Db
 
 from . import credentials as cred
-from . import documents, entries, files, sign_in
+from . import documents, entries, files, overview, sign_in
 from .backup import status as backups
 from .crypto import keys
 from .db import open_db
@@ -267,11 +267,6 @@ def find_entries(body: entries.Wanted, db: Database, _: SignedIn):
     return entries.find(db, body, now())
 
 
-@app.get("/entries/count")
-def count_entries(db: Database, _: SignedIn):
-    return {"count": entries.count(db)}
-
-
 @app.get("/entries/deleted")
 def deleted_entries(db: Database, _: SignedIn):
     return entries.deleted(db, now())
@@ -311,6 +306,25 @@ def delete_entry(number: int, db: Database, _: SignedIn, ip: ClientIp):
 @app.post("/entries/{number}/restore", status_code=204)
 def restore_entry(number: int, body: Restoring, db: Database, _: SignedIn, ip: ClientIp):
     entries.restore(db, number, body.duplicate_ok, ip, now())
+
+
+# --- Overview (spec 5.2) --------------------------------------------------------
+
+QuarterKey = Annotated[str, Field(pattern="^20[0-9]{2}-Q[1-4]$")]
+
+
+class DoneQuarter(BaseModel):
+    quarter: QuarterKey
+
+
+@app.get("/overview")
+def the_overview(db: Database, _: SignedIn, quarter: QuarterKey | None = None):
+    return overview.overview(db, quarter, now())
+
+
+@app.post("/overview/vat-return", status_code=204)
+def vat_return_done(body: DoneQuarter, db: Database, _: SignedIn, ip: ClientIp):
+    overview.vat_return_done(db, body.quarter, ip, now())
 
 
 @app.get("/quality")

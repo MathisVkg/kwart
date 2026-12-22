@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
-tests=${*:-test_foundation.py test_sign_in.py test_documents.py test_entries.py test_backups.py}
+tests=${*:-test_foundation.py test_sign_in.py test_documents.py test_entries.py test_overview.py test_backups.py}
 name=kwart-test-$$   # its own names, so two runs don't meet
 docker build -q -t kwart-api-test . > /dev/null
 trap 'docker rm -f $name-db > /dev/null 2>&1; docker network rm $name > /dev/null 2>&1' EXIT

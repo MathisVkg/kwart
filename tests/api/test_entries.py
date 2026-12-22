@@ -284,7 +284,7 @@ class Finding(EntryTest):
         self.assertEqual(self.names(search="gone"), [])
         found = self.find()
         self.assertEqual((found["out"], found["count"], found["in_period"]), (49900, 1, 1))
-        self.assertEqual(self.client.get("/entries/count").json(), {"count": 1})
+        self.assertEqual(self.client.get("/overview").json()["count"], 1)
         self.add(name="Gone", invoice_number="G1")
         self.now += timedelta(hours=1)
         self.delete(keep)
@@ -349,7 +349,7 @@ class Secrets(EntryTest):
 
     def test_signed_out(self):
         api.app.dependency_overrides.clear()
-        for method, path in (("POST", "/entries/find"), ("GET", "/entries/count"), ("GET", "/entries/deleted"), ("GET", "/entries/choices"), ("POST", "/entries"),
+        for method, path in (("POST", "/entries/find"), ("GET", "/entries/deleted"), ("GET", "/entries/choices"), ("POST", "/entries"),
                              ("GET", "/entries/1"), ("PUT", "/entries/1"), ("PUT", "/entries/1/paid"), ("DELETE", "/entries/1"), ("POST", "/entries/1/restore")):
             self.assertEqual(self.client.request(method, path).status_code, 401, method + path)
 

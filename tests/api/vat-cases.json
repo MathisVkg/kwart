@@ -1,0 +1,59 @@
+{
+	"about": "Spec 5.1 and 5.3. Run through api/kwart/figures.py and web/src/lib/amounts.ts. A line is: net, rate, VAT, deductible part. Amounts in cents, credit notes negative.",
+	"entries": [
+		{ "name": "in, Belgium", "direction": "in", "treatment": "belgium", "lines": [[1200000, 2100, 252000, 0]], "total": 1452000, "due": 252000, "deducted": 0 },
+		{ "name": "in, Belgium, three rates", "direction": "in", "treatment": "belgium", "lines": [[10000, 2100, 2100, 0], [5000, 1200, 600, 0], [333, 600, 20, 0]], "total": 18053, "due": 2720, "deducted": 0 },
+		{ "name": "in, credit note", "direction": "in", "treatment": "belgium", "lines": [[-10005, 2100, -2101, 0]], "total": -12106, "due": -2101, "deducted": 0 },
+		{ "name": "in, reverse charge", "direction": "in", "treatment": "reverse_charge_eu", "lines": [[640000, 0, 0, 0]], "total": 640000, "due": 0, "deducted": 0 },
+		{ "name": "in, outside the EU", "direction": "in", "treatment": "outside_eu", "lines": [[960000, 0, 0, 0]], "total": 960000, "due": 0, "deducted": 0 },
+		{ "name": "in, reverse charge, with a rate but no VAT", "direction": "in", "treatment": "reverse_charge_eu", "lines": [[640000, 2100, 0, 10000]], "total": 640000, "due": 0, "deducted": 0 },
+		{ "name": "in, exempt", "direction": "in", "treatment": "exempt", "lines": [[50000, 0, 0, 0]], "total": 50000, "due": 0, "deducted": 0 },
+		{ "name": "in, VAT that was charged is due, whatever the treatment", "direction": "in", "treatment": "exempt", "lines": [[10000, 2100, 2100, 0]], "total": 12100, "due": 2100, "deducted": 0 },
+		{ "name": "out, Belgium", "direction": "out", "treatment": "belgium", "lines": [[220000, 2100, 46200, 10000]], "total": 266200, "due": 0, "deducted": 46200 },
+		{ "name": "out, Belgium, half", "direction": "out", "treatment": "belgium", "lines": [[145000, 2100, 30450, 5000]], "total": 175450, "due": 0, "deducted": 15225 },
+		{ "name": "out, Belgium, nothing deductible", "direction": "out", "treatment": "belgium", "lines": [[8000, 1200, 960, 0]], "total": 8960, "due": 0, "deducted": 0 },
+		{ "name": "out, half a cent goes up", "direction": "out", "treatment": "belgium", "lines": [[13760, 2100, 2889, 5000]], "total": 16649, "due": 0, "deducted": 1445 },
+		{ "name": "out, and down on a credit note", "direction": "out", "treatment": "belgium", "lines": [[-13760, 2100, -2889, 5000]], "total": -16649, "due": 0, "deducted": -1445 },
+		{ "name": "out, each line is rounded, not their sum", "direction": "out", "treatment": "belgium", "lines": [[10, 600, 1, 5000], [10, 600, 1, 5000], [10, 600, 1, 5000]], "total": 33, "due": 0, "deducted": 3 },
+		{ "name": "out, several rates and parts", "direction": "out", "treatment": "belgium", "lines": [[10000, 2100, 2100, 10000], [5000, 600, 300, 5000], [2000, 1200, 240, 3500], [1000, 0, 0, 10000]], "total": 20640, "due": 0, "deducted": 2334 },
+		{ "name": "out, the VAT of the document counts, also a cent off", "direction": "out", "treatment": "belgium", "lines": [[41240, 2100, 8661, 5000]], "total": 49901, "due": 0, "deducted": 4331 },
+		{ "name": "out, reverse charge", "direction": "out", "treatment": "reverse_charge_eu", "lines": [[48000, 2100, 0, 10000]], "total": 48000, "due": 10080, "deducted": 10080 },
+		{ "name": "out, reverse charge, partly", "direction": "out", "treatment": "reverse_charge_eu", "lines": [[4000, 2100, 0, 7500]], "total": 4000, "due": 840, "deducted": 630 },
+		{ "name": "out, reverse charge, rounded twice", "direction": "out", "treatment": "reverse_charge_eu", "lines": [[1450, 2100, 0, 5000]], "total": 1450, "due": 305, "deducted": 153 },
+		{ "name": "out, reverse charge, its credit note", "direction": "out", "treatment": "reverse_charge_eu", "lines": [[-1450, 2100, 0, 5000]], "total": -1450, "due": -305, "deducted": -153 },
+		{ "name": "out, reverse charge, two rates", "direction": "out", "treatment": "reverse_charge_eu", "lines": [[1901, 2100, 0, 10000], [1901, 600, 0, 10000]], "total": 3802, "due": 513, "deducted": 513 },
+		{ "name": "out, outside the EU", "direction": "out", "treatment": "outside_eu", "lines": [[1901, 2100, 0, 5000]], "total": 1901, "due": 399, "deducted": 200 },
+		{ "name": "out, exempt", "direction": "out", "treatment": "exempt", "lines": [[68000, 0, 0, 0]], "total": 68000, "due": 0, "deducted": 0 },
+		{ "name": "out, VAT of another country is only a cost", "direction": "out", "treatment": "exempt", "lines": [[10000, 2000, 2000, 10000]], "total": 12000, "due": 0, "deducted": 0 },
+		{ "name": "out, a billion euros", "direction": "out", "treatment": "reverse_charge_eu", "lines": [[99999999999, 2100, 0, 3333]], "total": 99999999999, "due": 21000000000, "deducted": 6999300000 },
+		{ "name": "nothing", "direction": "out", "treatment": "belgium", "lines": [[0, 2100, 0, 10000]], "total": 0, "due": 0, "deducted": 0 }
+	],
+	"quarters": [
+		{
+			"name": "reference case of the mockups, Q4 2026",
+			"entries": [
+				{ "name": "Meridian Facilities", "date": "2026-10-05", "direction": "in", "category": "consulting", "treatment": "belgium", "lines": [[1200000, 2100, 252000, 0]] },
+				{ "name": "Brightwater Ltd", "date": "2026-11-05", "direction": "in", "category": "consulting", "treatment": "outside_eu", "lines": [[960000, 0, 0, 0]] },
+				{ "name": "Lumen Projects", "date": "2026-12-05", "direction": "in", "category": "consulting", "treatment": "reverse_charge_eu", "lines": [[640000, 0, 0, 0]] },
+				{ "name": "Fictif Hardware", "date": "2026-11-12", "direction": "out", "category": "hardware", "treatment": "belgium", "lines": [[220000, 2100, 46200, 10000]] },
+				{ "name": "Fictif Motors", "date": "2026-10-14", "direction": "out", "category": "car_fuel", "treatment": "belgium", "lines": [[145000, 2100, 30450, 5000]] },
+				{ "name": "Fictif Logiciels", "date": "2026-11-20", "direction": "out", "category": "software", "treatment": "belgium", "lines": [[65000, 2100, 13650, 10000]] },
+				{ "name": "Fictif Cloud", "date": "2026-12-01", "direction": "out", "category": "software", "treatment": "reverse_charge_eu", "lines": [[48000, 2100, 0, 10000]] },
+				{ "name": "Fictif Comptable", "date": "2026-12-10", "direction": "out", "category": "accountant", "treatment": "belgium", "lines": [[90000, 2100, 18900, 10000]] },
+				{ "name": "Fictif Assurances", "date": "2026-11-02", "direction": "out", "category": "insurance", "treatment": "exempt", "lines": [[68000, 0, 0, 0]] },
+				{ "name": "Fictif Telecom", "date": "2026-12-15", "direction": "out", "category": "phone_internet", "treatment": "belgium", "lines": [[24000, 2100, 5040, 10000]] }
+			],
+			"expected": { "in": 3052000, "out": 774240, "vat_charged": 252000, "vat_reverse": 10080, "vat_deductible": 109095, "vat_estimate": 152985, "kept": 2124775 }
+		},
+		{
+			"name": "reference case with expenses only",
+			"entries": [
+				{ "name": "Fictif Fuel", "date": "2026-10-03", "direction": "out", "category": "car_fuel", "treatment": "belgium", "lines": [[13760, 2100, 2889, 5000]] },
+				{ "name": "Fictif Fuel", "date": "2026-10-09", "direction": "out", "category": "car_fuel", "type": "credit_note", "treatment": "belgium", "lines": [[-2000, 2100, -420, 5000]] },
+				{ "name": "Fictif Subscription", "date": "2026-11-03", "direction": "out", "category": "software", "treatment": "reverse_charge_eu", "lines": [[1901, 2100, 0, 10000]] },
+				{ "name": "Fictif Line", "date": "2026-12-03", "direction": "out", "category": "phone_internet", "treatment": "reverse_charge_eu", "lines": [[4000, 2100, 0, 7500]] }
+			],
+			"expected": { "in": 0, "out": 20130, "vat_charged": 0, "vat_reverse": 1239, "vat_deductible": 2264, "vat_estimate": -1025, "kept": -19105 }
+		}
+	]
+}

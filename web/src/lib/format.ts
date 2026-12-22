@@ -19,6 +19,12 @@ export function formatAmount(cents: number, { sign = 'auto', symbol = true }: Am
 	return [mark, symbol ? '€' : '', `${whole},${digits.slice(-2)}`].filter(Boolean).join(NBSP);
 }
 
+/** 2124775 cents: `€ 21.248`. To the nearest euro, for figures that show their cents elsewhere. */
+export function formatWhole(cents: number, options: AmountOptions = {}): string {
+	const euros = Math.round(Math.abs(cents) / 100);
+	return formatAmount((cents < 0 && euros ? -euros : euros) * 100, options).slice(0, -3);
+}
+
 /** Dates travel as `2026-12-31` and are never turned into a moment, so no time zone can shift them. */
 function parts(iso: string): [string, string, string] {
 	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -49,6 +55,12 @@ export function formatLongDate(iso: string, locale: string): string {
 export function formatDay(iso: string, locale: string, year = false): string {
 	parts(iso);
 	return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: year ? 'numeric' : undefined, timeZone: 'UTC' }).format(new Date(iso));
+}
+
+/** `Dec` */
+export function formatShortMonth(iso: string, locale: string): string {
+	parts(iso);
+	return new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(new Date(iso));
 }
 
 /** `December 2026` */

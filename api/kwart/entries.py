@@ -446,10 +446,6 @@ def find(db: Db, wanted: Wanted, now: datetime) -> dict:
     }
 
 
-def count(db: Db) -> int:
-    return db.scalar(select(func.count(Entry.id)).where(Entry.deleted_at.is_(None)))
-
-
 def live_stats():
     """A deleted entry counts nowhere, so not in the extraction quality either."""
     return ExtractionStat.entry_id.in_(select(Entry.id).where(Entry.deleted_at.is_(None)))

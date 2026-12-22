@@ -259,3 +259,12 @@ class BackupRun(Base):
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     nas: Mapped[str | None] = mapped_column(Text)   # empty for a check, and for a copy that isn't meant for the NAS
     problem: Mapped[str | None] = mapped_column(Text, comment="What went wrong, as a key of the translations.")
+
+
+class VatReminder(Base):
+    """A quarter whose VAT return the user marked as done, so the reminder about it stays away."""
+
+    __tablename__ = "vat_reminders"
+    __table_args__ = (CheckConstraint("quarter ~ '^[0-9]{4}-Q[1-4]$'", name="quarter"),)
+    quarter: Mapped[str] = mapped_column(String(7), primary_key=True)
+    done_at: Mapped[datetime] = _time()

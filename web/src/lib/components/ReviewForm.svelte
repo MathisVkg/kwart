@@ -366,6 +366,7 @@
 					bind:value={form.category}
 					options={read.categories.map((one) => ({ value: one.key, label: categoryName(one.key) }))}
 					wrong={wrong('category')}
+					note={form.category === 'taxes_contributions' ? t('manual.vatPayment') : undefined}
 					onfocus={() => (focused = null)}
 					onchange={chooseCategory}
 				/>

@@ -81,6 +81,11 @@ def _live_drafts(db: Db, now: datetime) -> list[Draft]:
     return list(db.scalars(select(Draft).where(Draft.expires_at > now).order_by(Draft.id.desc())))
 
 
+def waiting(db: Db, now: datetime) -> int:
+    """How many documents wait for the user, as many as the list on "Add a document" shows."""
+    return db.scalar(select(func.count(Draft.id)).where(Draft.expires_at > now))
+
+
 def _known_draft(draft: Draft, reason: str) -> dict:
     total = _value(draft, "total")
     if total and _value(draft, "doc_type") == "credit_note":

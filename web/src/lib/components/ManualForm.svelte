@@ -101,10 +101,11 @@
 			return;
 		}
 		saving = true;
-		sent = form.identity;
+		const asked = form.identity;
 		formData.set('entry', JSON.stringify({ ...form.values, duplicate_ok: different === form.identity }));
 		return async ({ update }) => {
 			await update({ reset: false });
+			sent = asked; // only now: until its answer is here, the result is that of an earlier attempt
 			saving = false;
 		};
 	}}
@@ -133,6 +134,7 @@
 				bind:value={form.category}
 				options={choices.categories.map((one) => ({ value: one.key, label: categoryName(one.key) }))}
 				wrong={wrong('category')}
+				note={form.category === 'taxes_contributions' ? t('manual.vatPayment') : undefined}
 				onchange={() => form.chooseCategory()}
 			/>
 			<Control id="vat_treatment" label={fieldName('vat_treatment')} bind:value={form.treatment} options={texts(TREATMENTS, 'treatments')} onchange={() => form.chooseTreatment()} />
