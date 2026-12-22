@@ -389,7 +389,7 @@
 
 	/* The words stay readable through it, on paper that is white in both themes. */
 	rect {
-		fill: var(--ask);
+		fill: var(--accent);
 		fill-opacity: 0.6;
 		mix-blend-mode: multiply;
 	}

@@ -16,6 +16,8 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	/** Agrees with the question. About the direction, the answer is that it was received. */
 	const yes = () => page.locator('.ask .yes').last().click();
 	const received = async () => {
+		// Once an invoice of this sender was saved, the question doesn't come back (spec 3.7)
+		if (await page.locator('.known').count()) { assert.match(await page.textContent('.known'), /Money out, like your other invoices from /); return; }
 		assert.match(await page.textContent('.ask'), /Did you send this invoice, or receive it\?/);
 		await page.getByRole('button', { name: 'I received it, money out' }).click();
 	};
@@ -292,7 +294,7 @@ export async function documents({ page, base, samples, shot, fits, done }) {
 	await page.getByRole('button', { name: 'Close' }).click(); await page.getByRole('button', { name: 'Hide details' }).click();
 	await page.setViewportSize({ width: 320, height: 640 }); await fits('review at 320 px'); await size(1280, 900);
 	await page.locator('aside img').first().evaluate((img) => { img.loading = 'eager'; return img.decode(); }); await shot('review-eu-light');
-	assert.match(await page.textContent('.entry'), /due and deductible, so it cancels out/);
+	assert.match(await page.textContent('.entry'), /to pay and the same to deduct, so it cancels out/);
 	done('on a phone: camera, review, document, details and saving, in both themes');
 
 	// With the keyboard only

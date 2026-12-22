@@ -10,15 +10,13 @@
 		/** The quarter shown in colour, 0 to 3, and how much of it, from 0 to 1. */
 		highlight?: number;
 		filled?: number;
-		/** Colour of the other quarters. */
-		rest: 'track' | 'track-rest';
 		labels?: string[];
 		/** Makes the quarters links. Without an address, a quarter is disabled. */
 		links?: { name: string; href: string | null }[];
 		children: Snippet;
 	}
 
-	let { band, gap, highlight, filled = 1, rest, labels = [], links, children }: Props = $props();
+	let { band, gap, highlight, filled = 1, labels = [], links, children }: Props = $props();
 
 	const id = $props.id();
 	const shape = (i: number, part = 1) => ringQuarter(i, 50, 50 - band, gap, part);
@@ -31,7 +29,7 @@
 
 {#snippet quarter(i: number)}
 	{#if i === highlight}
-		<path d={shape(i)} class="track-rest" />
+		<path d={shape(i)} class="rest" />
 		{#if filled > 0}<path d={shape(i, filled)} class="highlight" />{/if}
 		{#if labels[i]}
 			<!-- Written twice: the colour that reads well on the filled part shows only there. -->
@@ -42,7 +40,7 @@
 			{/if}
 		{/if}
 	{:else}
-		<path d={shape(i)} class={rest} />
+		<path d={shape(i)} class="track" />
 		{#if labels[i]}{@render label(i, {})}{/if}
 	{/if}
 {/snippet}
@@ -79,15 +77,15 @@
 	}
 
 	.highlight {
-		fill: var(--out);
+		fill: var(--accent);
 	}
 
 	.track {
 		fill: var(--track);
 	}
 
-	.track-rest {
-		fill: var(--track-rest);
+	.rest {
+		fill: var(--accent-dim);
 	}
 
 	text {
@@ -101,16 +99,20 @@
 		fill: var(--text);
 	}
 
-	.on-highlight {
-		fill: var(--ask-text);
+	/* An edge of the page's colour: on the dark orange alone, the letters wouldn't stand out enough. */
+	:global([data-theme='dark']) .on-rest {
+		stroke: var(--bg);
+		stroke-width: 1px;
+		paint-order: stroke;
 	}
 
-	a:hover .track {
-		fill: var(--track-rest);
+	.on-highlight {
+		fill: var(--on-accent);
 	}
 
 	a:hover text:not([class*='on-']) {
 		fill: var(--text);
+		text-decoration: underline;
 	}
 
 	/* The outline of a link here would be a square, so the quarter itself gets one. */
@@ -119,7 +121,7 @@
 	}
 
 	a:focus-visible > path:first-of-type {
-		stroke: var(--in-text);
+		stroke: var(--text);
 		stroke-width: 1.8;
 	}
 

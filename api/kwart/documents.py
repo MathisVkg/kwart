@@ -154,6 +154,32 @@ def _side(draft: Draft) -> str:
     return draft.extracted.get("fields", {}).get("direction", {}).get("value") or "out"
 
 
+def _known_contact(db: Db, draft: Draft) -> tuple[str, Contact] | None:
+    """The side of a contact that is already known (spec 3.7), for a document that names both companies but not who sent it."""
+    read = draft.extracted
+    if _status(draft, "direction") != "flagged" or {"own_missing", "contradict"} & set(_read(draft, "direction")["reasons"]):
+        return None
+    numbers, names = ([bytes.fromhex(x) for x in read.get(one, [])] for one in ("numbers", "names"))
+    found = db.scalars(select(Contact).where(Contact.vat_number_hash.in_(numbers) | Contact.name_hash.in_(names)).limit(2)).all()
+    if len(found) != 1:
+        return None
+    contact, sides = found[0], entries.sides_of(db, found[0].id)
+    if len(sides) != 1 or not set(read.get("hints", [])) <= sides:
+        return None
+    side = next(iter(sides))
+    if contact.vat_number_hash not in numbers:   # then by its name: exactly the same, and no VAT number beside it
+        printed = _value(draft, "party_name", side)
+        if numbers or not printed or " ".join(printed.split()).casefold() != " ".join(contact.name.split()).casefold():
+            return None
+    return side, contact
+
+
+def _proposed(db: Db, draft: Draft) -> str:
+    """Money in or out, before the user says anything."""
+    known = _known_contact(db, draft)
+    return known[0] if known else _side(draft)
+
+
 def _read(draft: Draft, name: str, side: str | None = None) -> dict:
     """What was read for a field. The other company depends on the side: on who sent the document."""
     found = draft.extracted.get("sides", {}).get(side or _side(draft), {}).get(name)   # older drafts have none
@@ -194,7 +220,8 @@ def proposed_payment(draft: Draft, now: datetime) -> str | None:
 def questions(db: Db, draft: Draft, side: str, now: datetime) -> list[str]:
     """In the order they are asked. The direction comes first: the name and the treatment depend on it."""
     contact = _contact(db, draft, side)
-    asked = [name for name in FIELDS if _to_ask(draft, name, side) or name == "direction" and _other_side(db, draft)]
+    answered = _known_contact(db, draft) is not None
+    asked = [name for name in FIELDS if (_to_ask(draft, name, side) or name == "direction" and _other_side(db, draft)) and not (name == "direction" and answered)]
     if proposed_payment(draft, now):
         asked.append("paid_date")
     # What was chosen before for this contact isn't asked again.
@@ -212,11 +239,12 @@ def _read_duplicate(db: Db, draft: Draft, drafts: list[Draft], side: str | None 
 
 def waiting_list(db: Db, now: datetime) -> list[dict]:
     drafts = _live_drafts(db, now)
+    sides = {d.id: _proposed(db, d) for d in drafts}
     return [{
         "id": d.id, "name": d.file_name, "state": d.state, "problem": d.problem, "source": d.source,
-        "supplier": _value(d, "party_name"), "total": _value(d, "total"), "credit": _value(d, "doc_type") == "credit_note",
+        "supplier": _value(d, "party_name", sides[d.id]), "total": _value(d, "total"), "credit": _value(d, "doc_type") == "credit_note",
         "currency": _value(d, "currency"),
-        "questions": 0 if wrong_currency(d) else len(questions(db, d, _side(d), now)) + (_read_duplicate(db, d, drafts) is not None),
+        "questions": 0 if wrong_currency(d) else len(questions(db, d, sides[d.id], now)) + (_read_duplicate(db, d, drafts, sides[d.id]) is not None),
         "same_file": _same_file(db, d, drafts),
         "available": files.exists(d.file_ref),
     } for d in drafts]
@@ -263,15 +291,20 @@ def review(db: Db, number: int, now: datetime) -> dict:
     draft = open_draft(db, number, now)
     if draft.state in BUSY:
         raise Problem("busy", 409)
-    side, here, drafts = _side(draft), files.exists(draft.file_ref), _live_drafts(db, now)
+    known_contact = _known_contact(db, draft)
+    side = known_contact[0] if known_contact else _side(draft)
+    here, drafts = files.exists(draft.file_ref), _live_drafts(db, now)
     fields = {name: _shown(draft, name, side) for name in FIELDS}
     if _other_side(db, draft):
         fields["direction"] |= {"status": "flagged", "reasons": ["known_side"]}
+    if known_contact:
+        fields["direction"] = {"value": side, "raw": "", "status": "known", "reasons": []}
     sides = {one: _side_review(db, draft, one, drafts, now) for one in ("in", "out")}
     places = {name: place for name, place in draft.extracted.get("places", {}).items() if "." not in name}
     return {
         "id": draft.id, "name": draft.file_name, "state": draft.state, "problem": draft.problem, "source": draft.source,
         "available": here, "pages": draft.pages if here else 0, "summary": draft.extracted.get("summary"), "places": places, "fields": fields,
+        "known": known_contact and {"direction": side, "name": known_contact[1].name},
         # As it was read, and for each side what depends on it.
         **{name: sides[side][name] for name in ("questions", "suggestions", "duplicate")}, "sides": sides,
         "paid_date": proposed_payment(draft, now), "wrong_currency": _value(draft, "currency") if wrong_currency(draft) else None,
@@ -300,7 +333,7 @@ def page_image(db: Db, number: int, page: int, now: datetime, large: bool = Fals
 
 # --- Saving -----------------------------------------------------------------
 
-def _changed(draft: Draft, new: NewEntry) -> dict[str, bool]:
+def _changed(draft: Draft, new: NewEntry, proposed: str) -> dict[str, bool]:
     """Whether the user changed each field. Only this is kept, never the values."""
     final = {
         "direction": new.direction, "party_name": new.name, "vat_number": new.vat_number and normalise_vat(new.vat_number),
@@ -309,6 +342,8 @@ def _changed(draft: Draft, new: NewEntry) -> dict[str, bool]:
         "vat_lines": sorted([x.net, x.rate, x.vat] for x in new.lines), "total": new.total,
     }
     read = {name: _value(draft, name, new.direction) for name in final}
+    if _value(draft, "direction"):
+        read["direction"] = proposed
     for name in ("party_name", "invoice_number"):
         read[name] = read[name] and " ".join(read[name].split())
     read["vat_lines"] = sorted(read["vat_lines"] or [])
@@ -329,7 +364,8 @@ def save(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) -> i
         raise Problem("busy", 409)
     if new.currency != "EUR" or wrong_currency(draft):
         raise Problem("currency")
-    changed = _changed(draft, new)
+    known_side = _known_contact(db, draft) is not None
+    changed = _changed(draft, new, _proposed(db, draft))
     paid = new.paid_date and new.paid_date.isoformat()
     changed_too = {**changed, "currency": False, "vat_treatment": new.vat_treatment != "exempt", "paid_date": paid != proposed_payment(draft, now)}
     asked = questions(db, draft, new.direction, now)
@@ -344,6 +380,8 @@ def save(db: Db, number: int, new: NewEntry, ip: str | None, now: datetime) -> i
     status = {name: _status(draft, name, new.direction) for name in FIELDS}
     if "direction" in asked and status["direction"] == "ok":
         status["direction"] = "flagged"   # it was asked because of the contact
+    if known_side:
+        status["direction"] = "known"
     db.add_all(ExtractionStat(entry_id=entry.id, input_type=kind, field=name, status=status[name], changed=changed[name])
                for name in FIELDS)
     ref = draft.file_ref
@@ -360,19 +398,22 @@ def _share(part: int, whole: int) -> int:
 
 
 def quality(db: Db) -> list[dict]:
-    """Per way of reading: how often the user had to correct (spec 3.5)."""
+    """Per way of reading: how often the user had to correct (spec 3.5). Directions that come from a known contact weren't read, so they count apart."""
     stats, live = ExtractionStat, entries.live_stats()
     changed = func.sum(cast(stats.changed, Integer))
+    from_contact = {kind: {"count": count, "changed": wrong} for kind, count, wrong in db.execute(
+        select(stats.input_type, func.count(), changed).where(live, stats.status == "known").group_by(stats.input_type))}
     silent = func.count().filter(stats.status == "ok", stats.changed)
     documents = {kind: count for kind, count in db.execute(
         select(stats.input_type, func.count(distinct(stats.entry_id))).where(live).group_by(stats.input_type))}
     fields: dict[str, list] = {kind: [] for kind in documents}
     for kind, name, count, wrong, unseen in db.execute(
-            select(stats.input_type, stats.field, func.count(), changed, silent).where(live).group_by(stats.input_type, stats.field)):
+            select(stats.input_type, stats.field, func.count(), changed, silent).where(live, stats.status != "known").group_by(stats.input_type, stats.field)):
         fields[kind].append((name, count, wrong, unseen))
     return [{
         "type": kind, "documents": documents[kind],
         "changed": _share(sum(f[2] for f in fields[kind]), sum(f[1] for f in fields[kind])),
+        "known": from_contact.get(kind),
         "silent": sum(f[3] for f in fields[kind]),
         "silent_fields": [{"field": f[0], "count": f[3]} for f in sorted(fields[kind], key=lambda f: (-f[3], f[0])) if f[3]],
         "most_changed": [{"field": f[0], "count": f[2], "share": _share(f[2], f[1])}

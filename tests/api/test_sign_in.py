@@ -165,7 +165,7 @@ class SignIn(DatabaseTest):
         self.assertTrue(self.call("GET", "/setup").json()["needed"])   # an unfinished setup can be started again
         done = self.call("POST", "/setup/authenticator", token, code=self.code()).json()
         self.assertEqual(len(done["recovery_codes"]), 10)
-        self.assertEqual(self.call("GET", "/me", done["token"]).json(), {"email": EMAIL, "theme": "dark", "backup_warnings": ["never"]})
+        self.assertEqual(self.call("GET", "/me", done["token"]).json(), {"email": EMAIL, "theme": "dark", "start_date": None, "backup_warnings": ["never"]})
         self.assertFalse(self.call("GET", "/setup").json()["needed"])
         for method, path, body in (("POST", "/setup", {"email": "x@y.z", "password": PASSWORD}), ("GET", "/setup/authenticator", {}),
                                    ("POST", "/setup/authenticator", {"code": "123456"})):

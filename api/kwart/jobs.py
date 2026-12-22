@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, select, update
 
 from . import files
+from .crypto import vat_hash
 from .db import open_db
 from .models import Company, Draft, Entry
 
@@ -130,6 +131,8 @@ def run_next(now: datetime) -> bool:
     except Exception as error:   # the document must not stay "being read" for ever
         print(f"WARNING: reading a document failed ({type(error).__name__}).", flush=True)
         answer = {"problem": "heavy"}
+    from .entries import hash_name   # it needs this module too
+
     with open_db() as db:
         draft = db.get(Draft, number, with_for_update=True)
         if draft is None:   # discarded in the meantime
@@ -140,6 +143,9 @@ def run_next(now: datetime) -> bool:
             fields = result["fields"]
             draft.extracted = {"kind": result["kind"], "sides": result["sides"], "summary": result["summary"], "places": result["places"],
                                "insurance": result["insurance"], "paid": result["paid"],
+                               "hints": result["hints"],
+                               # Only to look for known contacts. The hash of a contact's name is made the same way.
+                               "numbers": [vat_hash(n).hex() for n in result["numbers"]], "names": sorted({hash_name(n).hex() for n in result["names"]}),
                                "fields": {n: {"value": f["value"], "raw": f["raw"]} for n, f in fields.items()}}
             draft.flags = {n: {"status": f["status"], "reasons": f["reasons"]} for n, f in fields.items()}
             draft.state = "ready"

@@ -10,17 +10,15 @@ from .entries import Problem, log
 from .figures import Line, Quarter, vat_details, vat_lines
 from .jobs import today
 from .models import Contact, Entry, VatHintSeen
-from .overview import LIVE, latest_quarter, years_with_entries
+from .overview import LIVE, can_open, latest_quarter, start_date, years_with_entries
 
 
-def _beside(quarter: Quarter, current: Quarter, years: set[int]) -> dict:
+def _beside(db: Db, quarter: Quarter, current: Quarter, years: set[int], start: date | None) -> dict:
     """As on the ring: every quarter that has started, of this year and of each year with entries."""
-    before, after = quarter.beside(-1), quarter.beside(1)
-    if before.year not in years:
-        before = max((Quarter(year, 4) for year in years if year < quarter.year), default=None)
-    if after.year not in years:
-        after = min((Quarter(year, 1) for year in years if year > quarter.year), default=None)
-    return {"previous": before and before.key, "next": after.key if after and after <= current else None}
+    every = [Quarter(year, number) for year in sorted(years) for number in range(1, 5)]
+    before = next((q for q in reversed(every) if q < quarter and can_open(db, q, start)), None)
+    after = next((q for q in every if quarter < q <= current and (q == current or can_open(db, q, start))), None)
+    return {"previous": before and before.key, "next": after and after.key}
 
 
 def _hints(lines: list[Line]) -> dict[tuple[int, str], Line]:
@@ -40,7 +38,9 @@ def _hints(lines: list[Line]) -> dict[tuple[int, str], Line]:
 def vat_page(db: Db, wanted: str | None, now: datetime) -> dict:
     """The current quarter, or another one that has started."""
     current = Quarter.of(date.fromisoformat(today(now)))
-    quarter = min(Quarter.parse(wanted), current) if wanted else current
+    quarter, start = min(Quarter.parse(wanted), current) if wanted else current, start_date(db)
+    if not can_open(db, quarter, start):
+        quarter = current
     lines = vat_lines(db, quarter.start, quarter.end)
     found = vat_details(lines)
     names = dict(db.execute(select(Contact.id, Contact.name).where(Contact.id.in_({x.contact for x in lines}))).all())
@@ -50,7 +50,7 @@ def vat_page(db: Db, wanted: str | None, now: datetime) -> dict:
     seen = set(db.execute(select(VatHintSeen.entry_id, VatHintSeen.hint).where(VatHintSeen.entry_id.in_({x.entry for x in lines}))).tuples())
     return {
         "count": db.scalar(select(func.count(Entry.id)).where(LIVE)), "quarter": quarter.key, "current": quarter == current,
-        **_beside(quarter, current, years_with_entries(db) | {current.year}),
+        **_beside(db, quarter, current, years_with_entries(db) | {current.year}, start),
         "empty": not lines, "latest": latest_quarter(db, current), **found,
         "hints": [{"entry": entry, "hint": hint, "date": line.day, "name": names[line.contact], "category": line.category, "default": line.default, "treatment": line.treatment}
                   for (entry, hint), line in _hints(lines).items() if (entry, hint) not in seen],

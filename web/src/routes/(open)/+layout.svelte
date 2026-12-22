@@ -14,7 +14,7 @@
 <div class="split">
 	<div class="side" aria-hidden="true">
 		<div class="ring">
-			<Ring band={14.4} gap={1.6} highlight={0} rest="track-rest"><span class="word">{t('app.logo')}</span></Ring>
+			<Ring band={14.4} gap={1.6} highlight={0}><span class="word">{t('app.logo')}</span></Ring>
 		</div>
 	</div>
 	<main>

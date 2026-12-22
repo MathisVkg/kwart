@@ -4,6 +4,7 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import AmountLines from '#lib/components/AmountLines.svelte';
 	import Ask from '#lib/components/Ask.svelte';
+	import BeforeStart from '#lib/components/BeforeStart.svelte';
 	import ContactField from '#lib/components/ContactField.svelte';
 	import Control from '#lib/components/Control.svelte';
 	import Problem from '#lib/components/Problem.svelte';
@@ -141,6 +142,7 @@
 			<Control id="vat_number" label={optional('vat_number')} bind:value={form.vatNumber} maxlength={40} />
 			<Control id="country" label={optional('country')} bind:value={form.country} options={places} />
 		</div>
+		<BeforeStart date={form.invoiceIso} />
 		<h2>{t('review.amounts')}</h2>
 		<AmountLines {form} {tried} />
 		<Control id="note" label={optional('note')} bind:value={form.note} multiline maxlength={2000} />
@@ -153,7 +155,7 @@
 				<p>{t('review.duplicateNumber')} <a href="/entries/{duplicate.id}" target="_blank">{t('add.seeEntry')}</a></p>
 				{#snippet choices()}
 					<button type="button" class="button yes" onclick={() => { different = form.identity; element.requestSubmit(); }}>{t('review.different')}</button>
-					<button type="button" class="button other" onclick={() => { sent = ''; document.getElementById('invoice_number')?.focus(); }}>{t('manual.check')}</button>
+					<button type="button" class="button quiet" onclick={() => { sent = ''; document.getElementById('invoice_number')?.focus(); }}>{t('manual.check')}</button>
 				{/snippet}
 			</Ask>
 		{:else}
@@ -209,6 +211,12 @@
 		padding: 28px;
 		border-radius: 18px;
 		background: var(--panel);
+	}
+
+	.panel :global(.ask) {
+		padding: 1.1rem 0 0;
+		border-top: 1px solid var(--line);
+		border-radius: 0;
 	}
 
 	.panel > .button {

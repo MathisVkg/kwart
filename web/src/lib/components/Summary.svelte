@@ -12,6 +12,7 @@
 		/** The page already shows the total. */
 		short?: boolean;
 	}
+	const VAT: string[] = ['charged', 'owed', 'back'];
 	let { direction, treatment, summary, short = false }: Props = $props();
 </script>
 
@@ -21,7 +22,7 @@
 		<p class={['total', { long: Math.abs(summary.total) >= 1_000_000 }]}>{formatAmount(summary.total)}</p>
 	{/if}
 	<dl class={{ short }}>
-		{#each summaryRows(direction, treatment, summary) as [key, cents] (key)}<div><dt>{t(`manual.${key}`)}</dt><dd>{formatAmount(cents)}</dd></div>{/each}
+		{#each summaryRows(direction, treatment, summary) as [key, cents] (key)}<div><dt>{t(`manual.${key}`)}</dt><dd>{formatAmount(cents, { sign: VAT.includes(key) ? 'always' : 'auto' })}</dd></div>{/each}
 	</dl>
 </section>
 

@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import AmountLines from '#lib/components/AmountLines.svelte';
 	import Ask from '#lib/components/Ask.svelte';
+	import BeforeStart from '#lib/components/BeforeStart.svelte';
 	import Control from '#lib/components/Control.svelte';
 	import DocumentView from '#lib/components/DocumentView.svelte';
 	import Problem from '#lib/components/Problem.svelte';
@@ -84,6 +85,8 @@
 	const beforehand = untrack(() => now);
 	/** The same before anything was changed. */
 	const first = $derived({ ...beforehand, ...Object.fromEntries(PARTY.map((one) => [one, value(one) ?? ''])) } as typeof now);
+
+	const proposed = untrack(() => form.direction);
 
 	// --- Questions, one at a time
 	const insured = $derived(form.category === 'insurance' && form.category !== side.suggestions.category && !form.treatmentChosen);
@@ -186,6 +189,12 @@
 		form.direction = direction;
 		chooseSide();
 		confirm();
+	}
+
+	/** The other side, for a direction that came from a known contact. */
+	function switchSide() {
+		form.direction = form.direction === 'in' ? 'out' : 'in';
+		chooseSide();
 	}
 
 	function chooseCategory() {
@@ -314,7 +323,7 @@
 		</div>
 
 		{#if review.wrong_currency}
-			<Ask title={t('review.currency', { currency: review.wrong_currency })}><p>{t('review.currencyHelp')}</p></Ask>
+			<Ask above={t('review.cantSave')} title={t('review.currency', { currency: review.wrong_currency })}><p>{t('review.currencyHelp')}</p></Ask>
 		{:else}
 			{#if totalCents !== null}
 				<p class={['total', { long: form.total.length > 8 }]}>
@@ -330,6 +339,16 @@
 				{/if}
 			</p>
 		{/if}
+
+		{#if review.known}
+			<p class="known">
+				{form.direction === proposed
+					? t(proposed === 'in' ? 'review.knownIn' : 'review.knownOut', { name: review.known.name })
+					: t(proposed === 'in' ? 'review.changedToOut' : 'review.changedToIn')}
+				<button type="button" class="link" onclick={switchSide}>{t(form.direction === 'in' ? 'review.toOut' : 'review.toIn')}</button>
+			</p>
+		{/if}
+		<BeforeStart date={form.invoiceIso} />
 
 		{#if review.state === 'failed'}
 			<p class="notice">{problemText(review.problem ?? 'heavy')}</p>
@@ -348,7 +367,7 @@
 				</p>
 				{#snippet choices()}
 					<button type="button" class="button yes" onclick={() => (different = identity)}>{t('review.different')}</button>
-					<form method="POST" action="?/discard" use:enhance><button class="button other">{t('review.discardThis')}</button></form>
+					<form method="POST" action="?/discard" use:enhance><button class="button quiet danger">{t('review.discardThis')}</button></form>
 				{/snippet}
 			</Ask>
 		{:else if asked && !review.wrong_currency}
@@ -361,18 +380,19 @@
 				{/if}
 				{#snippet choices()}
 					{#if asked === 'direction'}
-						<button type="button" class="button yes" onclick={() => answerSide('in')}>{t('review.sent')}</button>
-						<button type="button" class="button yes" onclick={() => answerSide('out')}>{t('review.received')}</button>
+						{#each ['in', 'out'] as const as one (one)}
+							<button type="button" class={['button', proposed === one ? 'yes' : 'quiet']} onclick={() => answerSide(one)}>{t(one === 'in' ? 'review.sent' : 'review.received')}</button>
+						{/each}
 					{:else}
 						<button type="button" class="button yes" onclick={confirm}>
 							{t(changing ? 'review.use' : absent(asked) ? 'review.none' : 'review.yes')}
 						</button>
 						{#if !changing && asked !== 'currency'}
-							<button type="button" class="button other" onclick={() => (changing = true)}>
+							<button type="button" class="button quiet" onclick={() => (changing = true)}>
 								{t(absent(asked) ? 'review.addIt' : ['due_date', 'invoice_date', 'paid_date'].includes(asked) ? 'review.changeDate' : 'review.change')}
 							</button>
 						{/if}
-						{#if asked === 'paid_date'}<button type="button" class="button other" onclick={notPaid}>{t('payment.unpaid')}</button>{/if}
+						{#if asked === 'paid_date'}<button type="button" class="button quiet" onclick={notPaid}>{t('payment.unpaid')}</button>{/if}
 					{/if}
 				{/snippet}
 			</Ask>
@@ -453,7 +473,7 @@
 					<button class="button">{t('review.save')}</button>
 				</form>
 			{/if}
-			<form method="POST" action="?/discard" use:enhance><button class="button quiet">{t('review.discard')}</button></form>
+			<form method="POST" action="?/discard" use:enhance><button class="button quiet danger">{t('review.discard')}</button></form>
 		</div>
 	</div>
 
@@ -533,6 +553,14 @@
 	.summary,
 	.links {
 		display: none;
+	}
+
+	.known {
+		overflow-wrap: anywhere;
+	}
+
+	.known .link {
+		margin-left: 0.4rem;
 	}
 
 	.links .link,

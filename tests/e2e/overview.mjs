@@ -38,7 +38,7 @@ function tools({ page, base, shot, fits }) {
 		for (const colours of ['dark', 'light']) {
 			await theme(colours); await go(path);
 			for (const [width, height, wide] of [[1600, 900, 'wide'], [1280, 770, 'desktop'], [390, 844, 'phone'], [320, 640, 'small'], [760, 900, 'tablet']]) {
-				await size(width, height); await picture(`${path.startsWith('/vat') ? 'vat' : 'overview'}-${name}-${colours}-${wide}`);
+				await size(width, height); await picture(`${/^\/(vat|entries)/.exec(path)?.[1] ?? 'overview'}-${name}-${colours}-${wide}`);
 				// Nothing outside its place: the amount inside the ring, the big number inside its column
 				const over = await page.evaluate(() => {
 					const box = (e) => e.getBoundingClientRect(), wrong = [];
@@ -81,11 +81,12 @@ export async function overview(given) {
 	// The reference case of the mockups
 	fill(mockups.entries.map(paid));
 	await everywhere('mockup');
+	await everywhere('mockup', '/entries?period=2026-Q4');
 	await go(); let text = await said();
-	for (const part of ['Kept this quarter, after VAT € 21.248 € 30.520,00 in − € 7.742,40 out − € 1.529,85 VAT Before company tax.', 'Includes € 6.400,00 to receive and € 480,00 to pay.',
+	for (const part of ['Kept this quarter, after VAT € 21.248 € 30.520,00 in − € 7.742,40 out − € 1.529,85 VAT estimated. Before company tax.', 'Includes € 6.400,00 to receive and € 480,00 to pay.',
 		'VAT estimated − € 1.529,85 to pay', 'In, € 30.520 Out, € 7.742', 'Oct 14.520 1.755', 'Nov 9.600 4.129', 'Dec 6.400 1.859',
 		'Hardware € 2.662,00 Car and fuel € 1.754,50 Software € 1.266,50 See all', 'Fictif Cloud, overdue since 15 Dec − € 480,00 Lumen Projects, expected 4 Jan + € 6.400,00',
-		'Charged to clients − € 2.520,00 Reverse charge due − € 100,80 Deductible + € 1.090,95 VAT estimated, to pay − € 1.529,85 See the details']) assert.ok(text.includes(part), `${part}\nis not in\n${text}`);
+		'Charged to clients − € 2.520,00 Reverse charge − € 100,80 Deductible + € 1.090,95 VAT estimated, to pay − € 1.529,85 See the details']) assert.ok(text.includes(part), `${part}\nis not in\n${text}`);
 	const bars = await page.evaluate(() => [...document.querySelectorAll('.months a')].map((a) => (a.querySelector('svg')?.getBoundingClientRect().width ?? 0) / Number(a.querySelector('span').textContent.replace('.', ''))));
 	assert.ok(Math.max(...bars) / Math.min(...bars) < 1.02, `one scale for both sides: ${bars}`);
 	assert.equal(await page.locator('table a').first().getAttribute('aria-label'), 'October 2026, money in: €\u00a014.520,00');
@@ -118,14 +119,14 @@ export async function overview(given) {
 	fill([...expenses.entries.map((one) => ({ ...one, paid: '2026-12-20' })), ...extra]);
 	await everywhere('credit');
 	await go(); text = await said();
-	for (const part of ['− € 191 € 0,00 in − € 201,30 out + € 10,25 VAT Before company tax.', 'VAT estimated + € 10,25 in your favour', 'Charged to clients € 0,00 Reverse charge due − € 12,39 Deductible + € 22,64 VAT estimated, in your favour + € 10,25',
+	for (const part of ['− € 191 € 0,00 in − € 201,30 out + € 10,25 VAT estimated. Before company tax.', 'VAT estimated + € 10,25 in your favour', 'Charged to clients € 0,00 Reverse charge − € 12,39 Deductible + € 22,64 VAT estimated, in your favour + € 10,25',
 		'Fictif Ancien, overdue since 10 Jul 2025 + € 1.210,00 Fictif A,', 'and 2 more']) assert.ok(text.includes(part), `${part}\nis not in\n${text}`);
 	assert.ok(!text.includes('Includes €')); assert.ok(!text.includes('Fictif E'));
 	assert.ok(await page.locator('.kept.minus').count());
 	await link('and 2 more')().click(); await opened('/entries?period=all&show=unpaid'); assert.equal(await page.locator('tbody tr').count(), 6);
 	done('overview: the second reference case, a credit and a negative amount kept');
 	await go(); await link('Previous year: Q4')().click(); await opened('/?quarter=2025-Q4');
-	assert.match(await said(), /Kept in Q4 2025, after VAT € 0 .* No entries in Q4 2025\. Go to Q4 2026 .*VAT estimated € 0,00 nothing to pay/);
+	assert.match(await said(), /Kept in Q4 2025, after VAT € 0 € 0,00 in − € 0,00 out and € 0,00 VAT estimated\. Before company tax\. .*No entries in Q4 2025\. Go to Q4 2026 .*VAT estimated € 0,00 nothing to pay/);
 	await quarter('Q2 2025').click(); await opened('/?quarter=2025-Q2'); assert.match(await said(), /Kept in Q2 2025, after VAT € 950 /);
 	assert.match(await page.title(), /Overview, Q2\s2025/);
 	await picture('overview-year-dark-desktop'); await size(390, 844); await picture('overview-year-dark-phone'); await size(1280, 900);
@@ -160,7 +161,7 @@ export async function overview(given) {
 
 /** The reminders, and amounts that are as long as they get. */
 export async function reminders(given) {
-	const { page, base, done } = given, { size, ready, go, said, opened, picture, everywhere, link, here, leave } = tools(given);
+	const { page, base, done } = given, { size, ready, go, theme, said, opened, picture, everywhere, link, here, leave } = tools(given);
 	fill(mockups.entries.map(paid)); today('2027-01-13T12:00:00+01:00');
 	python(`
 from datetime import UTC, datetime, timedelta
@@ -179,8 +180,19 @@ with open_db() as db:
 	await page.keyboard.press('Enter'); await page.getByText('VAT return').waitFor({ state: 'detached' });
 	assert.equal(page.url(), `${base}/?quarter=2026-Q4`); assert.equal(await page.evaluate(() => document.activeElement.id), 'content');
 	await go(); assert.ok(!(await said()).includes('VAT return'));
-	today('2027-04-01T00:00:00+02:00'); await go(); assert.match(await said('.reminders'), /Your Q1 2027 VAT return is due by 25 April\. Kwart estimates nothing to pay\./);
+	// A quarter without entries has a reminder only once the start date has passed
+	today('2027-04-01T00:00:00+02:00'); await go(); assert.equal(await page.getByText('VAT return').count(), 0);
+	const start = async (text) => { await go('/settings'); await page.fill('#start', text); await page.getByRole('button', { name: 'Save the start date' }).click(); };
+	await start('soon'); assert.match(await page.textContent('[role=alert]'), /Type a date, such as/); await picture('start-date-wrong');
+	for (const colours of ['light', 'dark']) { await theme(colours); for (const width of [1600, 1280, 390]) { await size(width, 900); await go('/settings'); await picture(`start-date-${colours}-${width}`); } } await size(1280, 900);
+	await start('01/01/2027'); await page.getByText('Start date saved.').waitFor(); assert.equal(await page.inputValue('#start'), '01/01/2027');
+	await go('/?quarter=2026-Q4'); assert.match(await said('.kept'), /30\.520|21\.248/);   // from before it, but with entries
+	await go('/?quarter=2026-Q3'); assert.match(await page.title(), /^(?!.*Q3)/);
+	await go('/entries/new'); const before = page.getByText('This invoice is from before your start date.');
+	await page.fill('#invoice_date', '31/12/2026'); await before.waitFor(); await picture('before-start-form'); await page.fill('#invoice_date', '01/01/2027'); await before.waitFor({ state: 'detached' });
+	await go(); assert.match(await said('.reminders'), /Your Q1 2027 VAT return is due by 25 April\. Kwart estimates nothing to pay\./);
 	await page.getByRole('button', { name: 'Done' }).click(); await page.getByText('VAT return').waitFor({ state: 'detached' });
+	await start(''); await page.getByText('Start date saved.').waitFor(); assert.equal(await page.inputValue('#start'), '');
 	for (const day of ['2027-01-24', '2027-01-25', '2027-01-26']) { today(`${day}T12:00:00+01:00`); await go('/?quarter=2026-Q4'); assert.doesNotMatch(await said('nav.ring'), /due|January/); }
 	fill(expenses.entries); today('2027-01-02T12:00:00+01:00'); await go();
 	assert.match(await said('.reminders'), /Your Q4 2026 VAT return is due by 25 January\. Kwart estimates € 10,25 in your favour\./);

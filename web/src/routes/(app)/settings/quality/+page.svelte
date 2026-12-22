@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
 	import Empty from '#lib/components/Empty.svelte';
 	import { fieldName } from '#lib/documents.ts';
 	import { formatPercent } from '#lib/format.ts';
@@ -19,9 +20,9 @@
 		{#each data.quality as type (type.type)}
 			<section>
 				<h2>{t(`quality.${type.type}`)}</h2>
-				<div class={['silent', { found: type.silent }]}>
+				<div class="silent">
 					<p class="number">{type.silent}</p>
-					<p><strong>{t('quality.silent')}</strong></p>
+					{#if type.silent}<p class="label"><Icon name="alert" />{t('quality.silent')}</p>{:else}<p><strong>{t('quality.silent')}</strong></p>{/if}
 					<p>{t('quality.silentHelp')}</p>
 					{#if type.silent}
 						<ul>
@@ -34,6 +35,9 @@
 				<dl>
 					<div><dt>{t('quality.documents')}</dt><dd>{type.documents}</dd></div>
 					<div><dt>{t('quality.changed')}</dt><dd>{formatPercent(type.changed)}</dd></div>
+					{#if type.known}
+						<div><dt>{t('quality.known')}</dt><dd>{t('quality.knownCount', { count: type.known.count, changed: type.known.changed })}</dd></div>
+					{/if}
 				</dl>
 				<h3>{t('quality.most')}</h3>
 				<ul class="muted">
@@ -71,11 +75,6 @@
 		padding: 1.25rem 1.4rem;
 		border-radius: 18px;
 		background: var(--panel);
-	}
-
-	.silent.found {
-		background: var(--ask);
-		color: var(--ask-text);
 	}
 
 	.number {

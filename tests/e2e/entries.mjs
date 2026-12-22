@@ -56,7 +56,7 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	await page.selectOption('#category', 'car_fuel'); assert.deepEqual(await values('line-0-deductible'), ['50']);
 	await page.locator('#line-0-total').pressSequentially('499,00');
 	assert.deepEqual(await values('line-0-net', 'line-0-vat', 'line-0-total'), ['412,40', '86,60', '499,00']);
-	assert.match(await money(), /€ 499,00 VAT you get back € 43,30 Real cost € 455,70/);
+	assert.match(await money(), /€ 499,00 VAT you can deduct \+ € 43,30 Real cost € 455,70/);
 	await button('Save entry').click(); assert.match(await page.textContent('[role=alert]'), /can't be in the future/);
 	await fill({ paid_date: '' });
 	assert.equal(await page.locator('[role=alert]').count(), 0);
@@ -74,15 +74,15 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	// Two rates, then the other cases of the summary
 	await button('Add another VAT rate').click(); await page.selectOption('#line-1-rate', '600'); await fill({ 'line-1-net': '100' });
 	assert.deepEqual(await values('line-1-vat', 'line-1-total', 'line-1-deductible'), ['6,00', '106,00', '50']);
-	assert.match(await money(), /€ 605,00 VAT you get back € 46,30 Real cost € 558,70/);
+	assert.match(await money(), /€ 605,00 VAT you can deduct \+ € 46,30 Real cost € 558,70/);
 	await page.getByRole('button', { name: 'Remove line 2' }).click();
 	await page.selectOption('#vat_treatment', 'reverse_charge_eu');
-	assert.match(await money(), /€ 499,00 Belgian VAT due € 104,79 Of which you deduct € 52,40 Real cost € 551,39/);
+	assert.match(await money(), /€ 499,00 VAT estimated, reverse charge − € 104,79 VAT you can deduct \+ € 52,40 Real cost € 551,39/);
 	await page.selectOption('#vat_treatment', 'exempt'); assert.match(await money(), /^ ?Total € 499,00 Real cost € 499,00 ?$/);
 	await page.selectOption('#vat_treatment', 'belgium'); await page.getByText('Money in', { exact: true }).click();
-	assert.match(await money(), /€ 499,00 VAT to set aside € 86,60 Yours before tax € 412,40/); await picture('new-in-dark-desktop');
+	assert.match(await money(), /€ 499,00 VAT you charged − € 86,60 Yours before tax € 412,40/); await picture('new-in-dark-desktop');
 	await page.getByText('Money out', { exact: true }).click(); await page.selectOption('#category', 'car_fuel');
-	assert.match(await money(), /€ 499,00 VAT you get back € 43,30 Real cost € 455,70/);
+	assert.match(await money(), /€ 499,00 VAT you can deduct \+ € 43,30 Real cost € 455,70/);
 	done('typed amounts are never replaced without asking; several rates and every kind of summary');
 
 	// Leaving
@@ -93,7 +93,7 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	await page.getByText('Entry saved.').waitFor();
 	assert.equal(await page.locator('tr.fresh').count(), 1); await picture('saved-row-dark');
 	assert.match(await said('Motorent Éclair'), /Overdue since .*Mark as paid.*86,60.*− 499,00/s);
-	assert.equal(await row('Motorent Éclair').locator('.long').evaluate((e) => getComputedStyle(e).color === getComputedStyle(document.querySelector('dd.out')).color), true);
+	assert.equal(await row('Motorent Éclair').locator('.long').evaluate((e) => { const probe = document.body.appendChild(document.createElement('i')); probe.style.setProperty('color', 'var(--accent-text)'); const wanted = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(e).color === wanted; }), true);
 	done('leaving asks first; after saving, the list shows the new entry');
 
 	// Known contact, same number, credit note
@@ -147,7 +147,7 @@ export async function entries({ page, base, samples, shot, fits, done }) {
 	assert.match(await page.locator('main').innerText(), /Typed by hand/); assert.match(await page.textContent('.status'), new RegExp(`Paid ${typed(today, -1)}`));
 	// The same summary as the form showed, and the due date again as the proposal
 	const summed = async () => (await page.innerText('main section[aria-label]')).replace(/\s+/g, ' ').trim();
-	assert.equal(await summed(), 'VAT you get back € 43,30 Real cost € 455,70');
+	assert.equal(await summed(), 'VAT you can deduct + € 43,30 Real cost € 455,70');
 	await picture('entry-page-dark');
 	await button('Mark as not paid').click(); await button('Mark as paid').waitFor(); assert.match(await page.textContent('.status'), /Overdue/);
 	await button('Mark as paid').click(); assert.equal((await values('paid-on'))[0], typed(today, -2)); await page.keyboard.press('Escape');

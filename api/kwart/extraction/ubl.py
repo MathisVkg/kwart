@@ -114,6 +114,14 @@ def _is_own(party: ET.Element | None, ctx: Context) -> bool:
     return is_own_vat(vat, ctx) if vat else bool(own) and any(plain_name(name) == own for name in names if name)
 
 
+def named_companies(data: bytes, ctx: Context) -> tuple[set[str], set[str]]:
+    """The seller and the buyer, as far as they aren't the own company."""
+    root = _parse(data)
+    others = [p for p in (root.find(f"Accounting{side}Party/Party") for side in ("Supplier", "Customer")) if p is not None and not _is_own(p, ctx)]
+    names = {_text(p, path) for p in others for path in ("PartyName/Name", "PartyLegalEntity/RegistrationName")}
+    return {vat for p in others if (vat := _vat(p))}, {name for name in names if name}
+
+
 def extract_ubl(data: bytes, ctx: Context, side: str | None = None) -> Extraction:
     root = _parse(data)
     out = Extraction()

@@ -55,7 +55,7 @@ export async function direction(given) {
 	// Two companies that are both unknown. What was typed stays, everything else follows the answer
 	await upload('strangers');
 	assert.match(await page.textContent('.ask'), /Kwart didn't find your company on the document\./);
-	assert.equal(await page.locator('.ask .yes').count(), 2);
+	assert.equal(await page.locator('.ask .yes').count(), 1); assert.equal((await page.locator('.ask .yes').textContent()).trim(), 'I received it, money out');
 	for (const colours of ['light', 'dark']) { const url = page.url(); await theme(colours); await page.goto(url); await page.waitForLoadState('networkidle'); for (const [width, wide] of [[1600, 'wide'], [390, 'phone'], [320, 'small']]) { await size(width, 844); await picture(`direction-ask-${colours}-${wide}`); } await size(1280, 900); }
 	assert.deepEqual([await value('party_name'), await value('vat_treatment')], [MAKER, 'reverse_charge_eu']);
 	await page.getByRole('button', { name: 'I sent it, money in' }).click();
@@ -65,6 +65,24 @@ export async function direction(given) {
 	await page.fill('#party_name', 'Typed by hand'); await page.selectOption('#country', 'FR'); await page.locator('.details .sides label').last().click();
 	assert.deepEqual([await side(), await value('party_name'), await value('vat_number'), await value('country')], ['in', 'Typed by hand', 'GB987654321', 'FR']);
 	done('the answer changes the name, the VAT number, the country and the treatment, but not what was typed');
+
+	// The same sender again: its side is known, the screen says why, and one press changes it
+	{
+		const waiting = page.url();
+		await upload('one'); assert.match(await page.textContent('.ask'), /Did you send this invoice/);
+		await page.getByRole('button', { name: 'I received it, money out' }).click(); await page.selectOption('#category', 'other'); await answerAll(); await save();
+		await go('/add'); await upload('other');
+		assert.deepEqual([await side(), /Did you send/.test(await page.innerText('main'))], ['out', false]);
+		await page.getByText('Money out, like your other invoices from Atelier Fictif SRL.').waitFor();
+		for (const colours of ['light', 'dark']) { const url = page.url(); await theme(colours); await page.goto(url); await page.waitForLoadState('networkidle'); for (const width of [1600, 1280, 390]) { await size(width, 844); await picture(`direction-contact-${colours}-${width}`); } await size(1280, 900); }
+		await page.getByRole('button', { name: 'Change to money in' }).click();
+		assert.deepEqual([await side(), await value('party_name')], ['in', 'Atelier Fictif SRL']); await page.getByText('Changed to money in.').waitFor();
+		await page.getByRole('button', { name: 'Change to money out' }).click(); assert.equal(await side(), 'out');
+		await page.getByText('Money out, like your other invoices from Atelier Fictif SRL.').waitFor(); await page.selectOption('#category', 'other'); await answerAll(); await save();
+		await go('/settings/quality'); assert.match((await page.innerText('.types')).replace(/\s+/g, ' '), /from a known contact 1, 0 changed/); await picture('quality-known-dark');
+		await page.goto(waiting); await page.waitForLoadState('networkidle');
+	}
+	done('a known contact: no question, the screen says where the direction comes from, and one press changes it');
 
 	// Keyboard only
 	await page.reload(); await page.waitForLoadState('networkidle'); await page.focus('#content');

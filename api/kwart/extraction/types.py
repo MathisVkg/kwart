@@ -48,6 +48,7 @@ class Extraction:
     fields: dict[str, Field] = field(default_factory=lambda: {n: Field() for n in FIELDS})
     notes: list[str] = field(default_factory=list)
     direction: Field = field(default_factory=Field)   # "in" or "out", with reasons when it is only a guess
+    hints: set[str] = field(default_factory=set)       # sides that something in the document points to, without being enough
 
     def __getitem__(self, name: str) -> Field:
         return self.fields[name]

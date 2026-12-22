@@ -17,7 +17,7 @@ VAT_TREATMENTS = ("belgium", "reverse_charge_eu", "outside_eu", "exempt")
 VAT_HINTS = ("no_vat", "nothing_deducted", "charged_abroad")
 SOURCES = ("xml", "pdf", "photo", "manual")
 FREQUENCIES = ("monthly", "quarterly", "yearly")
-STATUSES = ("ok", "flagged", "missing", "calculated")
+STATUSES = ("ok", "flagged", "missing", "calculated", "known")   # known: a direction that comes from a known contact
 DRAFT_STATES = ("duplicate", "waiting", "reading", "recognising", "ready", "failed")
 STAGES = ("setup", "code", "full")
 THEMES = ("dark", "light")
@@ -196,6 +196,7 @@ class User(Base):
     totp_secret: Mapped[str] = mapped_column(Encrypted("users.totp_secret"))
     totp_last_step: Mapped[int] = mapped_column(BigInteger, server_default="0")
     theme: Mapped[str] = mapped_column(Text, server_default="dark")
+    start_date: Mapped[date | None] = mapped_column(Date, comment="The day from which Kwart is used for real (spec 5.6).")
     created_at: Mapped[datetime] = _now()
     activated_at: Mapped[datetime | None] = _time(comment="Empty until the first authenticator code is confirmed.")
 

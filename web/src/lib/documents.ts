@@ -64,6 +64,8 @@ export interface Review {
 	places: Partial<Record<FieldName, Place>>;
 	fields: Record<FieldName, Read>;
 	sides: Record<Direction, Side>;
+	/** The direction isn't read from the document: this contact has always been on that side. */
+	known: { direction: Direction; name: string } | null;
 	/** Proposed when the document says it was paid by card or in cash. */
 	paid_date: string | null;
 	wrong_currency: string | null;
@@ -73,6 +75,8 @@ export interface Review {
 export interface Quality {
 	type: Waiting['source'];
 	documents: number;
+	/** Directions that came from a known contact, and how many of them were changed. */
+	known: { count: number; changed: number } | null;
 	changed: number;
 	silent: number;
 	silent_fields: { field: FieldName; count: number }[];

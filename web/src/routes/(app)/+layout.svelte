@@ -39,7 +39,7 @@
 	] as const;
 </script>
 
-<a class="skip button" href="#content">{t('nav.skip')}</a>
+<a class="skip button quiet" href="#content">{t('nav.skip')}</a>
 
 <header class={{ review }}>
 	<div class="inside">
@@ -67,6 +67,7 @@
 {#if data.warnings.length}
 	<aside class="warning" aria-label={t('backups.title')}>
 		<div>
+			<p class="label"><Icon name="alert" />{t('backups.title')}</p>
 			{#each data.warnings as warning (warning)}<p>{t(`backupWarnings.${warning}`)}</p>{/each}
 			<a href="/settings/backups">{t('backupWarnings.look')}</a>
 		</div>
@@ -106,30 +107,23 @@
 	}
 
 	.warning {
-		background: var(--ask);
-		color: var(--ask-text);
+		width: 100%;
+		max-width: 1680px;
+		margin: 0 auto;
+		padding: 24px 40px 0;
 	}
 
 	.warning div {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.2rem 1.2rem;
-		max-width: 1680px;
-		margin: 0 auto;
-		padding: 0.7rem 40px;
-	}
-
-	.warning p {
-		font-weight: 600;
+		padding: 0.85rem 1.1rem;
+		border-radius: 12px;
+		background: var(--panel);
 	}
 
 	.warning a {
-		color: inherit;
 		font-weight: 700;
-	}
-
-	.warning a:focus-visible {
-		outline-color: currentColor;
 	}
 
 	/* The space below the header, for every page. */
@@ -263,6 +257,7 @@
 		top: 20px;
 		left: 40px;
 		z-index: 4;
+		background: var(--panel);
 	}
 
 	.skip:not(:focus) {
@@ -271,7 +266,7 @@
 
 	@media (max-width: 959px) {
 		.inside,
-		.warning div,
+		.warning,
 		main {
 			padding-inline: 20px;
 		}
@@ -352,7 +347,7 @@
 			background: var(--track);
 			color: var(--text);
 			font-weight: 700;
-			--icon: var(--out);
+			--icon: var(--accent-text);
 		}
 
 		header.review,

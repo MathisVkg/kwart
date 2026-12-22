@@ -29,7 +29,7 @@
 	}
 
 	.quarter {
-		fill: var(--out);
+		fill: var(--accent);
 	}
 
 	.word {

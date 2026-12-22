@@ -30,9 +30,9 @@
 	}
 
 	const sum = $derived([
-		t('vat.sumCharged', { amount: signedVat(vat.vat.charged) }),
-		t('vat.sumReverse', { amount: signedVat(vat.vat.reverse) }),
-		t('vat.sumDeductible', { amount: signedVat(vat.vat.deductible) })
+		{ text: t('vat.sumCharged', { amount: signedVat(vat.vat.charged) }), cents: vat.vat.charged },
+		{ text: t('vat.sumReverse', { amount: signedVat(vat.vat.reverse) }), cents: vat.vat.reverse },
+		{ text: t('vat.sumDeductible', { amount: signedVat(vat.vat.deductible) }), cents: vat.vat.deductible }
 	]);
 	/** Every row opens its entry, which leads back to that row. */
 	const entry = (id: number, row = '') => address({ vat: vat.quarter, open: open.join('.'), row }, {}, `/entries/${id}`);
@@ -86,8 +86,8 @@
 	{:else}
 		<section class="result" aria-label={t('overview.vat')}>
 			<p class="muted">{t('overview.vat')}</p>
-			<p class="amount"><strong>{signedVat(vat.vat.balance)}</strong> <span class={vatSide(vat.vat.balance)}>{vatWords(vat.vat.balance)}</span></p>
-			<p class="sum">{#each sum as part (part)}<span>{part}</span>{' '}{/each}</p>
+			<p class="amount"><strong class={vatSide(vat.vat.balance)}>{signedVat(vat.vat.balance)}</strong> <span class={vatSide(vat.vat.balance)}>{vatWords(vat.vat.balance)}</span></p>
+			<p class="sum">{#each sum as { text, cents } (text)}<span class={vatSide(cents)}>{text}</span>{' '}{/each}</p>
 			{#if vat.empty}
 				<p>
 					{t('vat.nothing', { quarter: named(vat.quarter) })}
@@ -134,7 +134,7 @@
 						<button type="button" aria-expanded={shown} aria-controls="{one}-rows" onclick={() => toggle(one)}>
 							<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 4 6 6-6 6" /></svg>
 							<span>{t(`vat.sections.${one}`)}</span>
-							<strong class={{ favour: vat.vat[one] > 0 }}>{signedVat(vat.vat[one])}</strong>
+							<strong class={vatSide(vat.vat[one])}>{signedVat(vat.vat[one])}</strong>
 						</button>
 					</h2>
 					<div id="{one}-rows" class="inside" hidden={!shown}>
@@ -155,7 +155,7 @@
 												<td class="wide">{day(row.date)}</td>
 												<td class="name"><a href={entry(row.entry, id)}>{row.name}</a></td>
 												{#each cells(one, row) as text, j (j)}<td class={['wide', { number: heads[one][j].number }]}>{text}</td>{/each}
-												<td class={['number', 'last', { favour: row.effect > 0 }]}>{signed(row.effect)}</td>
+												<td class={['number', 'last', vatSide(row.effect)]}>{signed(row.effect)}</td>
 												<td class="short">{short(one, row)}</td>
 											</tr>
 										{/each}

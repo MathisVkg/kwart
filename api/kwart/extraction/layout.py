@@ -26,7 +26,40 @@ def build_lines(words: list[Word]) -> list[Line]:
                 last.append(word)
                 continue
         rows.append([word])
-    return [_line(sorted(row, key=lambda w: w.x0)) for row in rows]
+    return [_line(_join_letters(sorted(row, key=lambda w: w.x0))) for row in rows]
+
+
+def _join_letters(row: list[Word]) -> list[Word]:
+    """Words printed with space between their letters: "B I L L   T O :" becomes "BILL TO:" again."""
+    out: list[Word] = []
+    i = 0
+    while i < len(row):
+        end = i
+        while end < len(row) and len(row[end].text) == 1 and not row[end].text.isdigit():
+            end += 1
+        run = row[i:end]
+        i = max(end, i + 1)
+        gaps = [b.x0 - a.x1 for a, b in zip(run, run[1:])]
+        height = max((w.bottom - w.top for w in run), default=0)
+        usual = sorted(gaps)[len(gaps) // 4] if gaps else 0
+        if sum(w.text.isalpha() for w in run) < 3 or not 0 < usual <= height:
+            out += run or [row[i - 1]]
+            continue
+        # Between words there is a space on top of the usual distance on both sides. Anything wider is another column.
+        text, first = run[0].text, 0
+        for k, gap in enumerate(gaps, 1):
+            if gap > 2 * usual + 0.6 * height:
+                out.append(_joined(text, run[first:k]))
+                text, first = "", k
+            elif gap > usual + 0.2 * height:
+                text += " "
+            text += run[k].text
+        out.append(_joined(text, run[first:]))
+    return out
+
+
+def _joined(text: str, words: list[Word]) -> Word:
+    return Word(text, words[0].x0, words[-1].x1, min(w.top for w in words), max(w.bottom for w in words), min(w.conf for w in words))
 
 
 def _line(row: list[Word]) -> Line:

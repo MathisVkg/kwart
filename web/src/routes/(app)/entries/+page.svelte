@@ -174,14 +174,14 @@
 							<td class="payment">
 								<span class="day">{day},</span>
 								{#if row.type === 'credit_note'}<span class="day">{t('entries.credit')},</span>{/if}
-								<span class={['long', { overdue: row.payment.status === 'overdue' }]}>{paymentText(row.payment, row.date)}</span>
-								<span class={['short', { overdue: row.payment.status === 'overdue' }]}>{paymentText(row.payment, row.date, true)}</span>
+								<span class={['long state', row.payment.status]}>{@render mark(row.payment.status)}{paymentText(row.payment, row.date)}</span>
+								<span class={['short state', row.payment.status]}>{@render mark(row.payment.status)}{paymentText(row.payment, row.date, true)}</span>
 								{#if row.payment.status !== 'paid'}
 									<button type="button" class="link" aria-label={t('paid.markOne', { name: row.name })} onclick={() => paid.ask(row)}>{t('paid.mark')}</button>
 								{/if}
 							</td>
 							<td class="vat number">{formatAmount(row.vat, { symbol: false })}</td>
-							<td class={['sum', 'number', { in: signed(row) > 0 }]}>{formatAmount(signed(row), { symbol: false, sign: 'always' })}</td>
+							<td class={['sum', 'number', signed(row) > 0 ? 'in' : signed(row) < 0 && 'out']}>{formatAmount(signed(row), { symbol: false, sign: 'always' })}</td>
 							<td class="bin">
 								<form method="POST" action="?/remove" use:enhance>
 									<input type="hidden" name="id" value={row.id} />
@@ -210,6 +210,10 @@
 	{/if}
 	<p class="gone"><a href={address(choice, {}, '/entries/deleted')}>{t('deleted.title')}</a></p>
 </div>
+
+{#snippet mark(status: string)}
+	{#if status === 'overdue'}<Icon name="clock" />{:else if status === 'paid'}<Icon name="check" />{/if}
+{/snippet}
 
 <PaidDialog bind:this={paid} today={data.today} onpaid={back} />
 
@@ -309,12 +313,26 @@
 		color: var(--in-text);
 	}
 
-	.out,
-	.overdue {
+	.out {
 		color: var(--out-text);
 	}
 
-	.overdue {
+	/* An icon and words, on one line with the text. */
+	.state {
+		--size: 16px;
+	}
+
+	.state :global(svg) {
+		margin-right: 0.3rem;
+		vertical-align: -0.15em;
+	}
+
+	.state.paid {
+		color: var(--text-muted);
+	}
+
+	.state.overdue {
+		color: var(--accent-text);
 		font-weight: 700;
 	}
 
@@ -341,9 +359,7 @@
 	}
 
 	.pills a[aria-current] {
-		border-color: var(--text);
-		background: var(--text);
-		color: var(--bg);
+		background: var(--track);
 	}
 
 	select {

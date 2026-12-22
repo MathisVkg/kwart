@@ -33,7 +33,7 @@ export interface Overview {
 	/** It is the quarter of today. */
 	current: boolean;
 	today: string;
-	quarters: { key: string; started: boolean }[];
+	quarters: { key: string; started: boolean; /** It has started, and isn't an empty one from before the start date. */ open: boolean }[];
 	years: { previous: OtherYear; next: OtherYear };
 	days: number;
 	days_passed: number;

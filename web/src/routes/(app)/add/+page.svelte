@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import CompanyForm from '#lib/components/CompanyForm.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Problem from '#lib/components/Problem.svelte';
 	import { MAX_BYTES, problemText, type Waiting } from '#lib/documents.ts';
 	import { formatAmount } from '#lib/format.ts';
@@ -126,7 +127,7 @@
 		<p>{text}</p>
 		{#each ids as id (id)}<input type="hidden" name="id" value={id} />{/each}
 		<div class="choices">
-			<button id="remove-yes" class="button ask">{t('add.removeYes')}</button>
+			<button id="remove-yes" class="button quiet danger"><Icon name="bin" />{t('add.removeYes')}</button>
 			<button type="button" class="button quiet" onclick={keep}>{t('add.removeNo')}</button>
 		</div>
 	</form>
@@ -192,7 +193,7 @@
 			<div class="heading">
 				<h2>{t('add.waiting')}</h2>
 				{#if data.drafts.length > 1 && removing !== 'all'}
-					<button type="button" id="remove-all" class="link remove" onclick={() => askToRemove('all')}>{t('add.removeAll')}</button>
+					<button type="button" id="remove-all" class="link danger remove" onclick={() => askToRemove('all')}>{t('add.removeAll')}</button>
 				{/if}
 			</div>
 			{#if data.drafts.length > 1 && removing === 'all'}
@@ -205,7 +206,7 @@
 					<li>
 						<div class="about">
 							<h3>{row.name}</h3>
-							{#if row.problem}<p>{row.problem}</p>{/if}
+							{#if row.problem}<p class="bad"><Icon name="alert" />{row.problem}</p>{/if}
 						</div>
 						{#if row.problem}
 							<button type="button" class="button quiet" onclick={() => dismiss(row)}>{t('add.dismiss')}</button>
@@ -229,7 +230,9 @@
 						{#if draft.state === 'waiting' || draft.state === 'reading' || draft.state === 'recognising'}
 							{@render progress(draft.state)}
 						{:else}
-							<a class={['button', draft.questions || draft.state === 'failed' ? 'ask' : 'quiet']} href="/add/{draft.id}">
+							{const needs = $derived(draft.questions || draft.state === 'failed')}
+							<a class={['state', { needs }]} href="/add/{draft.id}">
+								<Icon name={needs ? 'clock' : 'check'} />
 								{draft.state === 'failed'
 									? t('add.complete')
 									: draft.questions
@@ -241,7 +244,7 @@
 						{#if removing === draft.id}
 							{@render confirmRemoval([draft.id], t('add.removeAsk'))}
 						{:else}
-							<button type="button" id="remove-{draft.id}" class="link remove" onclick={() => askToRemove(draft.id)}>
+							<button type="button" id="remove-{draft.id}" class="link danger remove" onclick={() => askToRemove(draft.id)}>
 								{t('add.remove')}
 								<span class="visually-hidden">{draft.name}</span>
 							</button>
@@ -299,7 +302,7 @@
 		max-width: 19rem;
 	}
 
-	svg {
+	.drop svg {
 		width: 54px;
 		fill: none;
 		stroke-width: 5;
@@ -308,7 +311,7 @@
 	}
 
 	.arrow {
-		stroke: var(--out);
+		stroke: var(--accent);
 	}
 
 	.tray {
@@ -344,6 +347,34 @@
 
 	.remove {
 		min-height: 44px;
+	}
+
+	.removal .button {
+		gap: 0.4rem;
+		--size: 20px;
+	}
+
+	/* An icon and words. It opens the document. */
+	.state {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		min-height: 44px;
+		color: var(--text-muted);
+		font-weight: 700;
+		text-underline-offset: 3px;
+		--size: 18px;
+	}
+
+	.state.needs {
+		color: var(--accent-text);
+	}
+
+	.bad {
+		display: flex;
+		gap: 0.45rem;
+		color: var(--out-text);
+		--size: 20px;
 	}
 
 	.removal {
@@ -446,10 +477,10 @@
 			justify-items: center;
 			gap: 18px;
 			min-height: 190px;
-			border: 0;
+			border: 1px solid var(--line-strong);
 			border-radius: 18px;
-			background: var(--ask);
-			color: var(--ask-text);
+			background: var(--panel);
+			color: var(--text);
 			font-size: 1.4rem;
 			font-weight: 700;
 			cursor: pointer;
@@ -457,7 +488,8 @@
 
 		.photo svg {
 			width: 46px;
-			stroke: var(--ask-text);
+			fill: none;
+			stroke: var(--accent);
 			stroke-width: 4;
 			stroke-linejoin: miter;
 		}

@@ -32,7 +32,7 @@
 		min-width: 0;
 		margin: 0;
 		padding: 4px;
-		border: 1px solid var(--side-line, var(--panel));
+		border: 1px solid var(--panel);
 		border-radius: 12px;
 		background: var(--panel);
 	}
@@ -50,18 +50,16 @@
 	}
 
 	.on {
+		background: var(--selected);
 		font-weight: 700;
 	}
 
-	/* On the question panel, which has its own colours, --side-… replaces them. */
 	.out.on {
-		background: var(--side, var(--out-soft));
-		color: var(--side-text, var(--out-text));
+		color: var(--out-text);
 	}
 
 	.in.on {
-		background: var(--side, var(--in-soft));
-		color: var(--side-text, var(--in-text));
+		color: var(--in-text);
 	}
 
 	input {
@@ -75,7 +73,7 @@
 	}
 
 	label:has(:focus-visible) {
-		outline: 3px solid var(--in-text);
+		outline: 3px solid var(--text);
 		outline-offset: 2px;
 	}
 </style>

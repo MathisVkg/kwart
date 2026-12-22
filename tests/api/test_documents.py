@@ -166,7 +166,7 @@ class Reading(DocumentTest):
         self.assertEqual((review["fields"]["direction"]["value"], review["fields"]["party_name"]["value"]), ("in", samples.OWN_NAME))
         self.client.put("/company", json={"name": "Atelier Fictif SRL", "vat_number": "BE" + samples.S1})
         review = self.read(samples.sample_1())
-        self.assertEqual((review["fields"]["direction"]["value"], review["fields"]["direction"]["status"]), ("in", "flagged"))
+        self.assertEqual((review["fields"]["direction"]["value"], review["fields"]["direction"]["status"]), ("out", "flagged"))
         self.assertIn("direction", review["questions"])
 
     def test_a_stamp_is_never_a_name(self):
@@ -290,6 +290,114 @@ class Sides(DocumentTest):
         self.assertEqual(self.save(again).status_code, 201)
 
 
+class KnownContacts(DocumentTest):
+    """Spec 3.7: the answer to "Did you send this invoice, or receive it?" is given once per contact."""
+
+    BARE = "Drukkerij Nergens BV"
+
+    def bill(self, number, name="Atelier Fictif SRL", vat=samples.S1, more=(), own=True):
+        """Both companies, and nothing that says who sent it."""
+        lines = [name, "Avenue Imaginaire 5", "4000 Liège", *([f"TVA {samples.dotted(vat)}"] if vat else [])]
+        return samples.pdf([*samples.column(50, 60, lines), *(samples.customer(130) if own else []), (50, 220, 10, f"Invoice number: {number}"),
+                            (50, 234, 10, "Invoice date: 30/11/2026"), *samples.amounts_without_vat(), *more])
+
+    def ask(self, document):
+        review = self.read(document)
+        self.assertIsNone(review["known"])
+        self.assertIn("direction", review["questions"])
+        return review
+
+    def sure(self, document, direction, name="Atelier Fictif SRL"):
+        review = self.read(document)
+        self.assertEqual(review["known"], {"direction": direction, "name": name})
+        self.assertEqual(review["fields"]["direction"], review["fields"]["direction"] | {"value": direction, "status": "known", "reasons": []})
+        self.assertNotIn("direction", review["questions"])
+        self.assertEqual(self.client.get("/drafts").json()[0]["questions"], len(review["questions"]))
+        return review
+
+    def saved(self, review, **changes):
+        answer = self.save(review, **changes)
+        self.assertEqual(answer.status_code, 201, answer.text)
+        return answer.json()["id"]
+
+    def flip(self, number, direction):
+        entry = self.client.get(f"/entries/{number}").json()
+        kept = {k: entry[k] for k in ("type", "name", "vat_number", "country", "invoice_number", "invoice_date", "due_date", "paid_date", "vat_treatment", "note", "total", "lines")}
+        body = kept | {"direction": direction, "category": "consulting" if direction == "in" else "software", "currency": "EUR"}
+        answer = self.client.put(f"/entries/{number}", json=body)
+        self.assertEqual(answer.status_code, 204, answer.text)
+
+    def test_the_second_invoice_is_certain(self):
+        for direction in ("out", "in"):
+            with self.subTest(direction):
+                empty()
+                self.client.put("/company", json={"name": samples.OWN_NAME, "vat_number": samples.OWN_VAT})
+                first = self.ask(self.bill("A-1"))
+                self.saved(first, direction=direction)
+                second = self.sure(self.bill("A-2"), direction)
+                self.assertEqual((second["fields"]["party_name"]["value"], second["fields"]["vat_number"]["value"]), ("Atelier Fictif SRL", "BE" + samples.S1))
+                self.saved(second)
+                self.sure(self.bill("A-3"), direction)
+
+    def test_by_name_when_there_is_no_number(self):
+        self.saved(self.ask(self.bill("B-1", self.BARE, None)))
+        self.sure(self.bill("B-2", self.BARE, None), "out", self.BARE)
+        self.sure(self.bill("B-3", self.BARE.upper(), None), "out", self.BARE)   # capitals aren't another name
+        self.ask(self.bill("B-4", "Drukkerij Nergens West BV", None))   # not exactly the same
+
+    def test_the_same_name_with_another_number_is_asked(self):
+        self.saved(self.ask(self.bill("C-1")))
+        self.ask(self.bill("C-2", vat=samples.S8))
+
+    def test_two_known_contacts_in_one_document_are_asked(self):
+        self.saved(self.ask(self.bill("D-1")))
+        self.saved(self.ask(self.bill("D-2", "Verzonnen Catering BV", samples.S2)))
+        self.ask(self.bill("D-3", more=samples.column(50, 500, ["Verzonnen Catering BV", f"BTW {samples.dotted(samples.S2)}"])))
+
+    def test_client_and_supplier_is_asked(self):
+        self.saved(self.ask(self.bill("E-1")))
+        self.saved(self.sure(self.bill("E-2"), "out"), direction="in")
+        self.ask(self.bill("E-3"))
+
+    def test_a_label_that_says_the_opposite_is_asked(self):
+        self.saved(self.ask(self.bill("F-1")))
+        review = self.read(samples.sides(["BILL FROM:", *samples.OWN_BLOCK], ["BILL TO:", "Atelier Fictif SRL", "4000 Liège", f"TVA {samples.dotted(samples.S1)}"]))
+        self.assertIsNone(review["known"])
+        self.assertIn("direction", review["questions"])
+
+    def test_the_own_company_must_be_on_it(self):
+        self.saved(self.ask(self.bill("G-1", own=False)))
+        self.ask(self.bill("G-2", own=False))
+
+    def test_a_deleted_entry_says_nothing(self):
+        number = self.saved(self.ask(self.bill("H-1")))
+        self.sure(self.bill("H-2"), "out")
+        self.assertEqual(self.client.delete(f"/entries/{number}").status_code, 204)
+        self.ask(self.bill("H-3"))
+        self.assertEqual(self.client.post(f"/entries/{number}/restore", json={}).status_code, 204)
+        self.sure(self.bill("H-4"), "out")
+
+    def test_the_next_one_follows_a_correction(self):
+        number = self.saved(self.ask(self.bill("I-1")))
+        waiting = self.sure(self.bill("I-2"), "out")
+        self.flip(number, "in")
+        self.sure(self.bill("I-3"), "in")
+        self.assertEqual(self.client.get(f"/drafts/{waiting['id']}").json()["known"]["direction"], "in")   # what waited too
+
+    def test_its_mistakes_are_counted_apart(self):
+        self.saved(self.ask(self.bill("J-1")))
+        self.assertIsNone(self.client.get("/quality").json()[0]["known"])
+        self.saved(self.sure(self.bill("J-2"), "out"))
+        before = self.client.get("/quality").json()[0]
+        self.assertEqual(before["known"], {"count": 1, "changed": 0})
+        self.saved(self.sure(self.bill("J-3"), "out"), direction="in")
+        after = self.client.get("/quality").json()[0]
+        self.assertEqual(after["known"], {"count": 2, "changed": 1})
+        self.assertEqual((after["silent"], after["changed"]), (before["silent"], before["changed"]))
+        with open_db() as db:
+            self.assertEqual(sorted(s.changed for s in db.scalars(select(ExtractionStat).where(ExtractionStat.status == "known"))), [False, True])
+
+
 class Saving(DocumentTest):
     def stored(self):
         with open_db() as db:
@@ -318,7 +426,7 @@ class Saving(DocumentTest):
         self.assertEqual((shown["name"], shown["total"]), ("Verzonnen Catering BV", 114405))
         self.assertEqual(self.save(review).status_code, 404)
         self.assertEqual(self.client.get("/quality").json(), [{
-            "type": "pdf", "documents": 1, "changed": 909, "silent": 1, "silent_fields": [{"field": "invoice_number", "count": 1}],
+            "type": "pdf", "documents": 1, "changed": 909, "known": None, "silent": 1, "silent_fields": [{"field": "invoice_number", "count": 1}],
             "most_changed": [{"field": "invoice_number", "count": 1, "share": 10000}]}])
 
     def test_changing_a_field_answers_its_question(self):
@@ -354,7 +462,7 @@ class Saving(DocumentTest):
         review = self.read(samples.sample_1(), "again.pdf")
         row = self.client.get("/drafts").json()[0]
         known = {"kind": "entry", "id": entry.id, "date": "2026-11-05", "total": 151311}
-        self.assertEqual((row["state"], row["same_file"], row["questions"]), ("ready", known | {"reason": "file"}, 2))
+        self.assertEqual((row["state"], row["same_file"], row["questions"]), ("ready", known | {"reason": "file"}, 1))
         self.assertEqual(review["duplicate"], known | {"reason": "number"})
         self.assertEqual(self.save(review).json(), {"problem": "duplicate", "duplicate": review["duplicate"]})
         self.assertEqual(self.save(review, duplicate_ok=True).status_code, 201)
@@ -376,8 +484,8 @@ class Saving(DocumentTest):
                 self.client.put("/company", json={"name": samples.OWN_NAME, "vat_number": samples.OWN_VAT})
                 first, second = self.read(one), self.read(other)
                 self.assertNotEqual(first["fields"]["invoice_number"]["value"], second["fields"]["invoice_number"]["value"])
-                for _ in range(2):   # while both wait, and once the first is an entry
-                    self.assertTrue(all(row["same_file"] is None and row["questions"] == 1 for row in self.client.get("/drafts").json()))
+                for questions in (1, 0):   # while both wait, and once the first is an entry: its sender is known then
+                    self.assertTrue(all(row["same_file"] is None and row["questions"] == questions for row in self.client.get("/drafts").json()))
                     self.assertIsNone(self.client.get(f"/drafts/{second['id']}").json()["duplicate"])
                     self.save(first)
                 self.assertEqual(self.save(second).status_code, 201)

@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { api } from '#lib/server/api.ts';
+import { colour } from '#lib/server/colours.ts';
 import { savedTheme, saveTheme, sessionToken } from '#lib/server/cookies.ts';
 import { language } from '#lib/i18n/index.ts';
 import type { Theme } from '#lib/theme.ts';
@@ -46,8 +47,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	if (route.id?.startsWith('/(app)') && !locals.user) redirect(303, '/sign-in');
 
+	// What a phone shows above the page has the colour of what is at the top of it.
+	const bar = colour(locals.theme, route.id?.startsWith('/(app)') ? 'panel' : 'bg');
 	const response = await resolve(event, {
-		transformPageChunk: ({ html }) => html.replace('%kwart.lang%', language).replace('%kwart.theme%', locals.theme),
+		transformPageChunk: ({ html }) => html.replace('%kwart.lang%', language).replace('%kwart.theme%', locals.theme).replace('%kwart.bar%', bar),
 		preload: ({ type, path }) => type === 'js' || type === 'css' || (type === 'font' && path.includes('archivo-latin-standard'))
 	});
 	for (const [name, value] of Object.entries(HEADERS)) response.headers.set(name, value);

@@ -22,6 +22,6 @@
 			<input type="hidden" name="duplicate_ok" value="1" />
 			<button class="button yes">{t('deleted.anyway')}</button>
 		</form>
-		<button type="button" class="button other" onclick={onclose}>{t('deleted.leave')}</button>
+		<button type="button" class="button quiet" onclick={onclose}>{t('deleted.leave')}</button>
 	{/snippet}
 </Ask>

@@ -11,7 +11,7 @@ const cases = JSON.parse(readFileSync(new URL('../api/vat-cases.json', import.me
 function shown({ direction, treatment, lines }) {
 	const all = summary(direction, treatment, lines.map(([net, rate, vat, deductible]) => ({ net, rate, vat, deductible })));
 	const rows = Object.fromEntries(summaryRows(direction, treatment, all));
-	return { total: all.total, due: rows.aside ?? rows.due ?? 0, deducted: rows.back ?? rows.deducted ?? 0 };
+	return { total: all.total, due: 0 - (rows.charged ?? rows.owed ?? 0), deducted: rows.back ?? 0 };
 }
 
 test('every treatment, as in the API', () => {

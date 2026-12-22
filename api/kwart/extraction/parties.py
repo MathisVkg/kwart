@@ -32,6 +32,9 @@ _NAMES_START_SO = {"de", "van", "von", "an"}   # "De Smet SRL", "Van Damme BV", 
 _LABELS = {(kind, role): re.compile(rf"^\W*(?P<word>{words})(?:\s*/\s*(?:{'|'.join(x[role] for x in (_CLEAR, _NOUN, _SHORT))}))*(?!\w)\s*(?P<colon>[:：])?\s*")
            for kind, group in (("clear", _CLEAR), ("noun", _NOUN), ("short", _SHORT)) for role, words in group.items()}
 
+# The same labels when the spaces in them can't be trusted: "BILL F ROM:".
+_CLOSED = {re.sub(r"[ ]", "", word): role for role, words in _CLEAR.items() for word in words.split("|")}
+
 # Whose VAT number it is, in the words next to it: "N° TVA du client", "Uw btw-nummer", "Our VAT number".
 _VAT = r"(?:tva|vat|btw|ust|mwst)"
 _THEIR_VAT = re.compile(rf"\b{_VAT}\b[^:]{{0,20}}\b(?:client|customer|buyer|acheteur|klant|koper|kunden?|kaufer)\b"
@@ -61,8 +64,12 @@ def is_own_line(text: str, ctx: Context) -> bool:
     own = plain_name(ctx.own.name)
     if not own or len(text) > 90:
         return False
-    head = re.split(r"\s[-–|•]\s|[,;|•(]|\s{2,}", text.strip())[0]
-    return plain_name(head) == own
+    return plain_name(_head(text)) == own
+
+
+def _head(text: str) -> str:
+    """What stands before an address."""
+    return re.split(r"\s[-–|•]\s|[,;|•(]|\s{2,}", text.strip())[0]
 
 
 @dataclass
@@ -121,6 +128,11 @@ class Block:
         unsure = len(lines) > 1 and not re.search(r"[\d@:,]", lines[1]) and not named_countries(lines[1]) and len(lines[1].split()) > 1
         return [first], not unsure
 
+    def is_named(self, ctx: Context) -> bool:
+        """Surely a company: with its legal form or its VAT number, not only some words behind "Client:" or "From:"."""
+        name = self.name()
+        return name is not None and (_LEGAL.search(fold(" ".join(name[0]))) is not None or self.vat(ctx) is not None)
+
     def is_company(self) -> bool:
         """Enough to be a company, and not a period, a route or a page number behind a short word."""
         if not self.name() or find_dates(self.lines[0]) or find_money(self.lines[0]):
@@ -150,7 +162,8 @@ def _label(text: str, ctx: Context) -> tuple[str, str, str] | None:
         else:
             company = m["word"] not in _NAMES_START_SO and rest[0].isupper() and re.search(rf"{_LEGAL.pattern}\W*$", fold(rest)) is not None
         return (kind, role, rest) if company else None
-    return None
+    closed = re.sub(r"[\s:：]", "", folded)
+    return ("clear", _CLOSED[closed], "") if closed in _CLOSED else None
 
 
 def _ends_block(text: str) -> bool:
@@ -249,6 +262,7 @@ class Parties:
     side: str                # "in" or "out": a guess when there are reasons
     reasons: list[str]
     blocks: list[Block]
+    hints: set[str]          # every side that something points to
 
 
 def find_parties(doc: Document, ctx: Context) -> Parties:
@@ -258,7 +272,12 @@ def find_parties(doc: Document, ctx: Context) -> Parties:
     places = [(i, j) for i, line in enumerate(doc.lines) for j, c in enumerate(line.cells)
               if (i, j) not in in_blocks and (has_own_vat(c.text, ctx) or is_own_line(c.text, ctx))]
 
-    signs = {SIDE[b.role] for b in own}
+    # What says it, and what only points to it. "Client: website renewal" or "From: Brussels" can stand on any invoice, so a vague label
+    # counts for another company only with its VAT number in the block, and a short word only when both companies have a label.
+    signs, hints = set(), {SIDE[OTHER[b.role]] for b in others if b.kind == "clear" or b.is_named(ctx)}
+    for b in own:
+        paired = any(o.role == OTHER[b.role] and (o.kind == "clear" or o.is_named(ctx)) for o in others)
+        (signs if b.kind != "short" or paired or any(has_own_vat(x, ctx) for x in b.lines) else hints).add(SIDE[b.role])
     for i, line in enumerate(doc.lines):
         for j, cell in enumerate(line.cells):
             mine = has_own_vat(cell.text, ctx)
@@ -268,20 +287,34 @@ def find_parties(doc: Document, ctx: Context) -> Parties:
                 elif own or places:
                     signs.add(SIDE[OTHER[role]])
     if own or places:
-        signs |= {SIDE[OTHER[b.role]] for b in others}
-    if len(signs) == 1:
-        return Parties(signs.pop(), [], blocks)
+        signs |= {SIDE[OTHER[b.role]] for b in others if b.kind == "clear" or b.kind == "noun" and b.vat(ctx)}
+    if len(signs) == 1 and hints <= signs:
+        return Parties(*signs, [], blocks, signs | hints)
 
     numbers = other_vat_numbers(doc, ctx)
     first_other = min((i for i, line in enumerate(doc.lines) for c in line.cells if any(f.value in numbers for f in find_vat(c.text))), default=None)
     own_first = bool(places) and first_other is not None and places[0][0] < first_other
-    if len(signs) > 1:
+    if signs and len(signs | hints) > 1:
         reason = "signs contradict each other"
     elif not own and not places:
         reason = "own company not found"
     else:
         reason = "own company stands first" if own_first else "nothing says who sent it"
-    return Parties("in" if own_first and not signs else "out", [reason], blocks)
+    # Coming first says little: on the documents of the test it was wrong each time. Money out is by far the most common.
+    guess = next(iter(hints)) if len(hints) == 1 and (own or places) else "out"
+    return Parties(guess, [reason], blocks, signs | hints)
+
+
+def named_companies(doc: Document, ctx: Context) -> tuple[set[str], set[str]]:
+    """Every VAT number, and every text that could be a company's name, to look for contacts that are already known."""
+    numbers, names = set(), set()
+    for line in doc.lines:
+        for cell in line.cells:
+            numbers |= {f.value for f in find_vat(cell.text) if not is_own_vat(f.value, ctx)}
+            for text in {cell.text, _head(cell.text)}:
+                if len(text) <= 90 and sum(c.isalpha() for c in text) >= 2 and not is_own_line(text, ctx) and plain_name(text) != "total":
+                    names.add(text)
+    return numbers, names
 
 
 def put_parties(doc: Document, ctx: Context, out: Extraction, wanted: str | None = None) -> None:
@@ -289,6 +322,7 @@ def put_parties(doc: Document, ctx: Context, out: Extraction, wanted: str | None
     found = find_parties(doc, ctx)
     side = wanted or found.side
     out.direction = Field(side, "", list(found.reasons))
+    out.hints = found.hints
     # The same company can be named in several places: the most complete one says the most.
     block = max((b for b in found.blocks if b.role == ROLE[side] and not b.is_own(ctx)), key=lambda b: b.vat(ctx) is not None, default=None)
     elsewhere = {at for b in found.blocks if b.is_own(ctx) or b.role != ROLE[side] for at in b.cells} | own_block(doc, ctx) | {

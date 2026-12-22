@@ -51,8 +51,14 @@
 	svg {
 		width: 220px;
 		border-radius: 10px;
-		background: var(--qr-paper);
-		fill: var(--qr-ink);
+		background: var(--text);
+		fill: var(--bg);
+	}
+
+	/* A QR code is dark on light in both themes: some apps can't read the opposite. */
+	:global([data-theme='light']) svg {
+		background: var(--bg);
+		fill: var(--text);
 	}
 
 	strong {

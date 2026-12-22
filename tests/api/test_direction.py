@@ -58,6 +58,29 @@ class DirectionTest(unittest.TestCase):
         return found
 
 
+class Labels(DirectionTest):
+    """Task 06A, part 3: a label that wasn't recognised, and a side that was certain by chance."""
+
+    def test_letters_with_space_between_them(self):
+        for size in (8, 10, 12):
+            for points in (0, 0.5, 1, 1.5, 2, 2.5, 3):
+                with self.subTest(size=size, points=points):
+                    labels = [(40, 90, size, "BILL FROM:", points), (330, 90, size, "BILL TO:", points)]
+                    document = pdf([(50, 60, 18, "INVOICE"), *labels, *column(40, 104, OWN_BLOCK), *column(330, 104, BRITISH), *column(50, 236, ("Invoice number: S-2026-014", "Invoice date: 30/11/2026")), *amounts_without_vat()])
+                    self.certain(document, "in", NORTHBRIDGE)
+
+    def test_spaces_typed_between_the_letters(self):
+        self.certain(sides(["B I L L  F R O M :", *OWN_BLOCK], ["B I L L  T O :", *BRITISH]), "in", NORTHBRIDGE)
+        self.certain(sides(["B I L L  F R O M :", *BRITISH], ["B I L L  T O :", *OWN_BLOCK]), "out", NORTHBRIDGE)
+
+    def test_a_line_that_only_looks_like_a_company_decides_nothing(self):
+        plain = one_column(*OWN, "", *GERMAN)
+        why = self.asked(plain)["why"]
+        for line in ("Client: website renewal", "Customer: 4410", "To: Leeds", "From: Brussels", "Klant: C-4410", "De: 1000 Bruxelles"):
+            with self.subTest(line):
+                self.assertEqual(self.asked(one_column(*OWN, "", *GERMAN, more=column(50, 620, [line, "Order 2026 118"])))["why"], why)
+
+
 class SideBySide(DirectionTest):
     def test_the_layout_that_was_read_the_wrong_way_round(self):
         for swapped in (False, True):
@@ -155,7 +178,6 @@ class Asked(DirectionTest):
         self.asked(samples.sample_1(), "no_sides")
         self.asked(one_column(*OWN, "", *GERMAN), "own_first")
         self.asked(sides(OWN, GERMAN))
-        self.assertEqual(read(one_column(*OWN, "", *GERMAN))["direction"], "in")   # only what is proposed
 
     def test_contradicting_labels(self):
         self.asked(sides(["Bill from", *OWN], ["Seller", *GERMAN]), "contradict")

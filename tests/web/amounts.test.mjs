@@ -64,8 +64,8 @@ test('the form and the page of an entry show the same summary', () => {
 	const rows = (direction, treatment) => summaryRows(direction, treatment, summary(direction, treatment, lines));
 	assert.deepEqual(rows('out', 'belgium'), [['back', 4330], ['cost', 45570]]);
 	assert.deepEqual(rows('out', 'exempt'), [['cost', 49900]]);
-	assert.deepEqual(rows('in', 'belgium'), [['aside', 8660], ['yours', 41240]]);
-	assert.deepEqual(rows('out', 'outside_eu').map(([name]) => name), ['due', 'deducted', 'cost']);
+	assert.deepEqual(rows('in', 'belgium'), [['charged', -8660], ['yours', 41240]]);
+	assert.deepEqual(rows('out', 'outside_eu').map(([name]) => name), ['owed', 'back', 'cost']);
 	const credit = [{ net: -41240, rate: 2100, vat: -8660, deductible: 5000 }];   // stored as negative amounts
 	assert.deepEqual(summaryRows('out', 'belgium', summary('out', 'belgium', credit)), [['back', -4330], ['cost', -45570]]);
 });

@@ -163,13 +163,22 @@ def sign_out(db: Database, token: Token, ip: ClientIp):
 
 @app.get("/me")
 def me(user: SignedIn, db: Database):
-    return {"email": user.email, "theme": user.theme, "backup_warnings": backups.warnings(db, now())}
+    return {"email": user.email, "theme": user.theme, "start_date": user.start_date, "backup_warnings": backups.warnings(db, now())}
 
 
 @app.put("/me/theme", status_code=204)
 def my_theme(body: Theme, db: Database, _: SignedIn):
     sign_in.set_theme(db, body.theme)
     db.commit()
+
+
+class StartDate(BaseModel):
+    start_date: date | None = Field(ge=entries.FIRST, le=entries.LAST)
+
+
+@app.put("/me/start-date", status_code=204)
+def my_start_date(body: StartDate, db: Database, _: SignedIn, ip: ClientIp):
+    overview.set_start_date(db, body.start_date, ip)
 
 
 # --- Documents (spec 3) ------------------------------------------------------

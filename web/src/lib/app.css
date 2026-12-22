@@ -76,7 +76,7 @@ h2 {
 }
 
 a {
-	color: var(--action);
+	color: var(--text);
 }
 
 button,
@@ -89,7 +89,7 @@ select {
 }
 
 :focus-visible {
-	outline: 3px solid var(--in-text);
+	outline: 3px solid var(--text);
 	outline-offset: 3px;
 	border-radius: 6px;
 }
@@ -124,10 +124,34 @@ select {
 	color: var(--text);
 }
 
-.button.ask {
-	border-color: var(--ask);
-	background: var(--ask);
-	color: var(--ask-text);
+/* The main answer to a question. */
+.button.yes {
+	border-color: var(--accent);
+	background: var(--accent);
+	color: var(--on-accent);
+}
+
+/* It deletes something. Never filled, and always with its word. */
+.button.danger,
+.link.danger {
+	color: var(--out-text);
+}
+
+/* One filled button per page. The one in the header steps back for a page that has its own. */
+body:has(main .button:not(.quiet, .yes, dialog *)) header .button.add {
+	border-color: var(--line-strong);
+	background: none;
+	color: var(--text);
+}
+
+/* An icon and words: what a status, a question or a warning is about. */
+.label {
+	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+	color: var(--accent-text);
+	font-weight: 700;
+	--size: 18px;
 }
 
 .button:disabled {
@@ -148,7 +172,7 @@ select {
 	padding: 0.65rem 0;
 	border: 0;
 	background: none;
-	color: var(--action);
+	color: var(--text);
 	text-decoration: underline;
 	text-underline-offset: 2px;
 	cursor: pointer;

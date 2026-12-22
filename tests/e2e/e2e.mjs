@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core';
 import { documents } from './documents.mjs';
 import { entries } from './entries.mjs';
 import { https } from './https.mjs';
+import { look } from './look.mjs';
 import { overview, reminders } from './overview.mjs';
 import { settings } from './settings.mjs';
 import { direction, vat } from './vat.mjs';
@@ -50,26 +51,35 @@ const password = async (word = PASSWORD, email = EMAIL) => { await page.goto(`${
 const menu = () => page.click('.account');
 const signOut = async () => { await menu(); await page.click('.menu form[action="/sign-out"] button'); await at('/sign-in'); };
 const fits = async (name) => {
-	const wide = await page.evaluate(() => (document.documentElement.scrollWidth <= innerWidth ? [] : [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > innerWidth).map((e) => `${e.localName}.${e.className}`)));
-	assert.deepEqual(wide, [], `${name} scrolls sideways`);
+	assert.deepEqual([...new Set(await page.evaluate(look))], [], name);
+};
+
+/** The screen as it is now, in both themes and at every size, without leaving it. */
+const both = async (name) => {
+	const before = [page.viewportSize(), await theme()];
+	for (const now of ['dark', 'light']) for (const [width, height, size] of [[1600, 900, 'wide'], [1280, 770, 'desktop'], [390, 844, 'phone']]) {
+		await page.setViewportSize({ width, height }); await page.evaluate((one) => { document.documentElement.dataset.theme = one; }, now);
+		await page.waitForTimeout(50); await fits(`${name} ${now} ${size}`); await shot(`${name}-${now}-${size}`);
+	}
+	await page.setViewportSize(before[0]); await page.evaluate((one) => { document.documentElement.dataset.theme = one; }, before[1]);
 };
 
 try {
 	// Setup
 	await page.goto(BASE); await at('/setup');
-	assert.equal(await theme(), 'dark'); await shot('setup-dark');
+	assert.equal(await theme(), 'dark'); await both('setup');
 	await fill({ email: EMAIL, password: PASSWORD, repeat: 'something else entirely' }); await submit();
 	assert.match(await page.textContent('[role=alert]'), /different/);
 	await fill({ password: PASSWORD, repeat: PASSWORD }); await submit(); await at('/setup/authenticator');
 	const secret = (await page.textContent('strong')).replace(/\s/g, '');
-	await shot('authenticator-dark');
+	await both('authenticator');
 	await fill({ code: '000000' }); await submit();
 	assert.match(await page.textContent('[role=alert]'), /isn't right/);
 	await page.goto(`${BASE}/setup/authenticator`);
 	const used = totp(secret, -1);
 	await fill({ code: used }); await submit(); await page.waitForSelector('ul li');
 	const recovery = await page.locator('ul li').allTextContents();
-	assert.equal(recovery.length, 10); await shot('recovery-dark');
+	assert.equal(recovery.length, 10); await both('recovery');
 	await page.click('a.button'); await at('/');
 	await page.getByRole('heading', { name: 'No entries yet' }).waitFor();
 	done('setup: account, authenticator, 10 recovery codes, overview');
@@ -131,7 +141,11 @@ try {
 	done('10 pages at 1600, 1280, 760, 390 and 320 px in both themes, nothing scrolls sideways');
 	const html = await (await fetch(HERE, { headers: { cookie: `${COOKIE}=${session.value}` } })).text();
 	assert.match(html, /<html lang="en" data-theme="light">/);
-	done('the theme is in the first HTML, so it never flashes');
+	const bar = () => page.evaluate(() => [document.querySelector('meta[name=theme-color]').content, getComputedStyle(document.documentElement).getPropertyValue(document.querySelector('header') ? '--panel' : '--bg').trim()]);
+	for (const path of ['/', '/entries']) { await page.goto(BASE + path); const [is, wanted] = await bar(); assert.equal(is, wanted); }   // the phone's status bar
+	for (const [path, type] of [['/apple-touch-icon.png', 'image/png'], ['/icon.svg', 'image/svg+xml']]) { const icon = await fetch(HERE + path); assert.deepEqual([icon.status, icon.headers.get('content-type').split(';')[0]], [200, type]); }
+	for (const path of ['/nothing-here', '/entries/999999', '/add/999999']) { await page.goto(BASE + path); await both(`error${path.replaceAll('/', '-')}`); }
+	done('the theme is in the first HTML, so it never flashes; error pages in both themes');
 
 	await page.goto(BASE);
 	const seen = [];
@@ -175,7 +189,7 @@ try {
 
 	// Signing out and in again
 	await signOut();
-	assert.equal(await theme(), 'light'); await shot('sign-in-light');
+	assert.equal(await theme(), 'light'); await both('sign-in');
 	const old = await fetch(HERE, { redirect: 'manual', headers: { cookie: `${COOKIE}=${session.value}` } });
 	assert.equal(old.headers.get('location'), '/sign-in');
 	for (const path of Object.values(pages)) { await page.goto(BASE + path); await at('/sign-in'); }
@@ -184,9 +198,9 @@ try {
 	await password('not the right password');
 	const message = await page.textContent('[role=alert]');
 	await password(PASSWORD, 'other@example.test');
-	assert.equal(await page.textContent('[role=alert]'), message); await shot('sign-in-wrong-light');
+	assert.equal(await page.textContent('[role=alert]'), message); await both('sign-in-wrong');
 	done('failed sign-in: same message for a wrong email and a wrong password');
-	await password(); await at('/sign-in/code'); await shot('code-light');
+	await password(); await at('/sign-in/code'); await both('code');
 	await fill({ code: used }); await submit();
 	assert.match(await page.textContent('[role=alert]'), /already used/);
 	await fill({ code: totp(secret) }); await submit(); await at('/');

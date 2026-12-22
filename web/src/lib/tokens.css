@@ -1,51 +1,46 @@
 /* The colours of spec 7.2, and the only place in the app with colour values. */
 :root[data-theme='dark'] {
 	color-scheme: dark;
-	--bg: #241629;
-	--panel: #35223b;
-	--line: #4b3552;
-	--line-strong: #8d6a98;
-	--text: #f8eef9;
-	--text-muted: #dcc9e0;
-	--in: #9bd8ff;
-	--in-text: #9bd8ff;
-	--out: #ff9d7e;
-	--out-text: #ffb59c;
-	--in-soft: #27455a;
-	--out-soft: #5a332f;
-	--track: #432d4a;
-	--track-rest: #6b4a75;
-	--action: #9bd8ff;
-	--action-text: #10202b;
-	--ask: #ff9d7e;
-	--ask-text: #2b120a;
-	--ask-paper: #ffffff;
-	/* A QR code is dark on light in both themes: some apps can't read the opposite. */
-	--qr-paper: var(--text);
-	--qr-ink: var(--bg);
+	--bg: #1c1f22;
+	--panel: #25292d;
+	--line: #3f4041;
+	--line-strong: #77726d;
+	--text: #dcccbb;
+	--text-muted: #b0a598;
+	--track: #393b3d;
+	--selected: #35383a;
+	--action: #dcccbb;
+	--action-text: #1c1f22;
+	--in: #cae7b9;
+	--in-text: #cae7b9;
+	--in-dim: #566257;
+	--out: #eb9486;
+	--out-text: #eb9486;
+	--accent: #eab464;
+	--accent-text: #eab464;
+	--accent-dim: #705e42;
+	--on-accent: #1c1f22;
 }
 
 :root[data-theme='light'] {
 	color-scheme: light;
 	--bg: #ffffff;
-	--panel: #f6eef8;
-	--line: #e2d4e6;
-	--line-strong: #927a99;
-	--text: #2a1730;
-	--text-muted: #65496d;
-	--in: #58b4ea;
-	--in-text: #0b5f94;
-	--out: #ff8d69;
-	--out-text: #ad3a16;
-	--in-soft: #dceffb;
-	--out-soft: #ffe3d9;
-	--track: #ebdff0;
-	--track-rest: #cdb4d5;
-	--action: #0b5f94;
+	--panel: #f3eee8;
+	--line: #e3d6c9;
+	--line-strong: #8f847b;
+	--text: #1c1f22;
+	--text-muted: #5c5e60;
+	--track: #e5d9cc;
+	--selected: #ffffff;
+	--action: #25292d;
 	--action-text: #ffffff;
-	--ask: #ff9d7e;
-	--ask-text: #2b120a;
-	--ask-paper: #ffffff;
-	--qr-paper: var(--bg);
-	--qr-ink: var(--text);
+	--in: #93c678;
+	--in-text: #3b6829;
+	--in-dim: #cddebb;
+	--out: #eb9486;
+	--out-text: #a13d2d;
+	--accent: #eab464;
+	--accent-text: #835408;
+	--accent-dim: #efd6b1;
+	--on-accent: #1c1f22;
 }

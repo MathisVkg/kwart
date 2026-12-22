@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { beforeNavigate } from '$app/navigation';
+	import Icon from '#lib/components/Icon.svelte';
 	import MonthBars from '#lib/components/MonthBars.svelte';
 	import Ring from '#lib/components/Ring.svelte';
 	import { address, paymentText, signed } from '#lib/entries.ts';
@@ -19,7 +20,10 @@
 	/** The current quarter has no address of its own. */
 	const to = (key: string) => (key === periodOf(all.today, 'quarter').key ? '/' : `/?quarter=${key}`);
 	const links = $derived(
-		all.quarters.map(({ key, started }) => ({ name: started ? named(key) : t('overview.notStarted', { quarter: named(key) }), href: started ? to(key) : null }))
+		all.quarters.map(({ key, started, open }) => ({
+			name: open ? named(key) : t(started ? 'overview.beforeStart' : 'overview.notStarted', { quarter: named(key) }),
+			href: open ? to(key) : null
+		}))
 	);
 	const years = $derived(
 		(['previous', 'next'] as const).flatMap((side) => {
@@ -37,7 +41,7 @@
 	const made = $derived([
 		t('overview.madeIn', { amount: formatAmount(figures.in) }),
 		t('overview.madeOut', { amount: taken(figures.out) }),
-		t('overview.madeVat', { amount: taken(figures.vat_estimate) })
+		figures.vat_estimate ? t('overview.madeVat', { amount: taken(figures.vat_estimate) }) : t('overview.madeNoVat', { amount: formatAmount(0) })
 	]);
 	const unpaid = $derived.by(() => {
 		const amounts = { receive: formatAmount(figures.to_receive), pay: formatAmount(figures.to_pay) };
@@ -46,10 +50,10 @@
 	});
 	const largest = $derived(figures.categories.filter((one) => one.total > 0).slice(0, 3));
 	const vatRows = $derived([
-		[t('overview.charged'), signedVat(figures.vat.charged)],
-		...(figures.vat.reverse ? [[t('overview.reverse'), signedVat(figures.vat.reverse)]] : []),
-		[t('overview.deductible'), signedVat(figures.vat.deductible)],
-		[t('overview.result', { words: vatWords(figures.vat.balance) }), estimate]
+		[t('overview.charged'), figures.vat.charged] as const,
+		...(figures.vat.reverse ? [[t('overview.reverse'), figures.vat.reverse] as const] : []),
+		[t('overview.deductible'), figures.vat.deductible] as const,
+		[t('overview.result', { words: vatWords(figures.vat.balance) }), figures.vat.balance] as const
 	]);
 
 	// A link from here opens a list as it says, without an earlier search that still narrows it.
@@ -69,6 +73,7 @@
 		{#if all.vat_return}
 			{const { quarter, balance, due } = $derived(all.vat_return)}
 			<div class="notice">
+				<Icon name="clock" />
 				<p>
 					{t(balance > 0 ? 'overview.returnCredit' : balance < 0 ? 'overview.return' : 'overview.returnZero', {
 						quarter: named(quarter), amount: formatAmount(Math.abs(balance)), date: formatDayMonth(due, locale)
@@ -90,6 +95,7 @@
 		{/if}
 		{#if all.documents}
 			<div class="notice">
+				<Icon name="clock" />
 				<p>{all.documents === 1 ? t('overview.document') : t('overview.documents', { count: all.documents })}</p>
 				<a href="/add">{t('overview.seeDocuments')}</a>
 			</div>
@@ -109,7 +115,7 @@
 			</div>
 		</section>
 		<div class="ring">
-			<Ring band={12} gap={1.3} rest="track" labels={numbers}>
+			<Ring band={12} gap={1.3} labels={numbers}>
 				<p>{t('overview.vat')}</p>
 				<p class="vat size-1">{t('overview.noVat')}</p>
 			</Ring>
@@ -134,7 +140,7 @@
 		</section>
 
 		<nav class="ring" aria-label={t('overview.quarters')}>
-			<Ring band={12} gap={1.3} rest="track" labels={numbers} {links} highlight={all.quarters.findIndex((one) => one.key === all.quarter)} filled={all.days_passed / all.days}>
+			<Ring band={12} gap={1.3} labels={numbers} {links} highlight={all.quarters.findIndex((one) => one.key === all.quarter)} filled={all.days_passed / all.days}>
 				<p>{t('overview.vat')}</p>
 				<p class={['vat', size(estimate, 12, 14, 17)]}>{estimate}</p>
 				<p class={vatSide(figures.vat.balance)}>{vatWords(figures.vat.balance)}</p>
@@ -177,7 +183,7 @@
 								<a href={address({ period: 'all', show: 'unpaid' }, {}, `/entries/${one.id}`)}>{one.name}</a>,
 								<span class={{ overdue: one.payment.status === 'overdue' }}>{paymentText(one.payment, all.today, true)}</span>
 							</span>
-							<strong class={{ in: signed(one) > 0 }}>{formatAmount(signed(one), { sign: 'always' })}</strong>
+							<strong class={vatSide(signed(one))}>{formatAmount(signed(one), { sign: 'always' })}</strong>
 						</li>
 					{/each}
 				</ul>
@@ -191,7 +197,7 @@
 		<section>
 			<h2>{t('overview.adds')}</h2>
 			<dl>
-				{#each vatRows as [name, amount] (name)}<div><dt>{name}</dt><dd>{amount}</dd></div>{/each}
+				{#each vatRows as [name, amount] (name)}<div><dt>{name}</dt><dd class={vatSide(amount)}>{signedVat(amount)}</dd></div>{/each}
 			</dl>
 			<a class="all" href={vatAddress(all.current ? null : all.quarter)} aria-label={t('overview.detailsOf', { quarter: named(all.quarter) })}>{t('overview.details')}</a>
 		</section>
@@ -211,6 +217,13 @@
 		align-items: center;
 		gap: 0.4rem 1.4rem;
 		min-height: 62px;
+		--icon: var(--accent-text);
+		--size: 20px;
+	}
+
+	.reminders p {
+		flex: 0 1 auto;
+		max-width: calc(100% - 20px - 1.4rem);
 	}
 
 	.reminders form {
@@ -383,10 +396,14 @@
 	.lists {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 32px 48px;
+		gap: 20px;
 		margin-top: 42px;
-		padding-top: 26px;
-		border-top: 1px solid var(--line);
+	}
+
+	.lists section {
+		padding: 20px 22px;
+		border-radius: 18px;
+		background: var(--panel);
 	}
 
 	.lists h2 {
@@ -442,7 +459,7 @@
 	}
 
 	.overdue {
-		color: var(--out-text);
+		color: var(--accent-text);
 		font-weight: 700;
 	}
 

@@ -135,7 +135,12 @@
 		border-bottom: 2px solid var(--out-text);
 	}
 
+	/* Not an error: something is left for the user to fill in. */
+	.notFound :is(input, select) {
+		border-bottom-color: var(--accent-text);
+	}
+
 	.notFound p {
-		color: var(--out-text);
+		color: var(--accent-text);
 	}
 </style>

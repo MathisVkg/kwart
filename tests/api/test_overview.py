@@ -14,7 +14,7 @@ import test_entries as base
 from kwart import app as api, entries
 from kwart.db import open_db
 from kwart.figures import Quarter, quarter_figures, share, vat_of_line
-from kwart.models import AuditLog, Category, Contact, Entry, EntryLine
+from kwart.models import AuditLog, Category, Contact, Entry, EntryLine, User
 
 setUpModule, tearDownModule = base.setUpModule, base.tearDownModule
 CASES = json.loads((Path(__file__).parent / "vat-cases.json").read_text("utf-8"))
@@ -181,6 +181,78 @@ class Quarters(OverviewTest):
         self.assertEqual((self.look()["empty"], self.look()["latest"], self.look("2025-Q2")["empty"]), (True, "2025-Q2", False))
 
 
+class StartDateTest(OverviewTest):
+    def setUp(self):
+        super().setUp()
+        with open_db() as db:
+            db.add(User(id=1, email="someone@example.test", password_hash="-", totp_secret="-"))
+            db.commit()
+
+    def start(self, day, status=204):
+        answer = self.client.put("/me/start-date", json={"start_date": day})
+        self.assertEqual(answer.status_code, status, answer.text)
+
+    def at(self, *day):
+        self.now = datetime(*day, 12, tzinfo=UTC)
+        return (self.look()["vat_return"] or {}).get("quarter")
+
+
+class StartDate(StartDateTest):
+    """Spec 5.6."""
+
+    def test_the_reminder(self):
+        self.start("2027-01-01")
+        for day in (1, 25, 26):
+            self.assertIsNone(self.at(2027, 1, day))   # the quarter before Kwart is used
+        self.expense("2026-11-05")
+        for day in (1, 25, 26):
+            self.assertIsNone(self.at(2027, 1, day))   # with entries too
+        self.assertIsNone(self.at(2027, 3, 31))
+        self.assertEqual(self.at(2027, 4, 1), "2027-Q1")   # a return is due without entries too
+        self.assertEqual(self.look()["vat_return"], {"quarter": "2027-Q1", "balance": 0, "due": "2027-04-25"})
+        self.income("2027-02-05")
+        self.assertEqual((self.at(2027, 4, 1), self.look()["vat_return"]["balance"]), ("2027-Q1", -2100))
+        self.assertEqual((self.at(2027, 4, 25), self.at(2027, 4, 26)), ("2027-Q1", None))
+
+    def test_empty_future_today_past(self):
+        self.assertIsNone(self.at(2027, 1, 10))   # empty, and nothing entered
+        self.expense("2026-11-05")
+        self.assertEqual(self.at(2027, 1, 10), "2026-Q4")
+        for start, expected in (("2028-01-01", None), ("2027-01-10", None), ("2027-01-01", None), ("2026-12-31", "2026-Q4"), ("2025-01-01", "2026-Q4"), (None, "2026-Q4")):
+            self.start(start)
+            self.assertEqual(self.at(2027, 1, 10), expected, start)
+
+    def test_the_quarter_in_which_it_starts_counts(self):
+        self.start("2027-02-15")
+        self.assertEqual((self.at(2027, 1, 10), self.at(2027, 4, 10)), (None, "2027-Q1"))
+
+    def test_only_quarters_with_entries_open_before_it(self):
+        self.now = datetime(2027, 4, 10, 12, tzinfo=UTC)
+        self.start("2027-01-01")
+        self.expense("2026-11-05", net=10000)
+        found = self.look("2026-Q4")
+        self.assertEqual((found["quarter"], found["figures"]["vat_estimate"]), ("2026-Q4", -2100))   # it counts where it belongs
+        self.assertEqual([q["open"] for q in found["quarters"]], [False, False, False, True])
+        self.assertEqual([q["open"] for q in self.look()["quarters"]], [True, True, False, False])
+        self.assertEqual(self.look("2026-Q2")["quarter"], "2027-Q2")   # empty, and from before
+        self.assertEqual(self.client.get("/vat", params={"quarter": "2026-Q4"}).json()["quarter"], "2026-Q4")
+        self.assertEqual(self.client.get("/vat", params={"quarter": "2026-Q3"}).json()["quarter"], "2027-Q2")
+        self.assertEqual(self.client.get("/vat", params={"quarter": "2026-Q4"}).json()["previous"], None)
+        self.start(None)
+        self.assertEqual(self.look("2026-Q2")["quarter"], "2026-Q2")
+
+    def test_it_changes_no_entry_and_is_logged_without_its_date(self):
+        number = self.expense("2026-11-05")
+        before = self.client.get(f"/entries/{number}").json()
+        for start in ("2027-01-01", "2027-01-01", None):
+            self.start(start)
+        self.assertEqual(self.client.get(f"/entries/{number}").json(), before)
+        with open_db() as db:
+            self.assertEqual([(one.event, one.record_id, one.fields) for one in db.scalars(select(AuditLog).where(AuditLog.event == "start_date_changed"))], [("start_date_changed", None, None)] * 2)
+        for wrong in ("tomorrow", "1899-01-01", "2027-02-30"):
+            self.start(wrong, 422)
+
+
 class Reminders(OverviewTest):
     def at(self, *day):
         self.now = datetime(*day, 12, tzinfo=UTC)
@@ -201,7 +273,7 @@ class Reminders(OverviewTest):
         self.assertIsNone(self.look("2026-Q4")["vat_return"])
         self.assertEqual(self.look("2026-Q4")["figures"]["vat_estimate"], 152985)
         self.assertIsNone(self.at(2027, 3, 31))
-        self.assertEqual(self.at(2027, 4, 1), {"quarter": "2027-Q1", "balance": 0, "due": "2027-04-25"})
+        self.assertIsNone(self.at(2027, 4, 1))   # nothing in that quarter, and no start date
         with open_db() as db:
             self.assertEqual(len(list(db.scalars(select(AuditLog.id).where(AuditLog.event == "vat_reminder_done")))), 1)
 

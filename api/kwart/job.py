@@ -254,7 +254,10 @@ def values(data: bytes, ctx) -> dict:
         _set_status(field)
     raws = {n: f["raw"] for n, f in fields.items()} | {f"{side}.{n}": f["raw"] for side, found in sides.items() for n, f in found.items()}
     places = _places(data, raws) if doc.kind == "pdf" else {}
-    return {"kind": doc.kind, "fields": fields, "sides": sides, "summary": summary, "places": places, "insurance": _is_insurance(doc, fields),
+    from .extraction import parties, ubl
+    numbers, names = ubl.named_companies(data, ctx) if doc.kind == "xml" else parties.named_companies(doc, ctx)
+    names |= {f["value"] for side in sides.values() if (f := side["party_name"])["value"]}   # also a name over two lines
+    return {"kind": doc.kind, "fields": fields, "sides": sides, "hints": sorted(out.hints), "numbers": sorted(numbers), "names": sorted(names), "summary": summary, "places": places, "insurance": _is_insurance(doc, fields),
             "paid": _is_paid(doc, fields["doc_type"]["value"])}
 
 

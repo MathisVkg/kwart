@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import PaidDialog from '#lib/components/PaidDialog.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Problem from '#lib/components/Problem.svelte';
 	import Summary from '#lib/components/Summary.svelte';
 	import { summary } from '#lib/amounts.ts';
@@ -44,7 +45,9 @@
 	<div>
 		<h1>{entry.name}</h1>
 		<p class="total">{formatAmount(entry.total)}</p>
-		<p class={['status', { overdue: entry.payment.status === 'overdue' }]}>{paymentLong(entry.payment)}</p>
+		<p class={['status', entry.payment.status]}>
+			{#if entry.payment.status === 'overdue'}<Icon name="clock" />{:else if entry.payment.status === 'paid'}<Icon name="check" />{/if}{paymentLong(entry.payment)}
+		</p>
 	</div>
 	<Problem text={form?.problem} />
 	<div class="actions">
@@ -57,7 +60,7 @@
 		{:else}
 			<button type="button" class="button quiet" onclick={() => paid.ask(entry)}>{t('paid.mark')}</button>
 		{/if}
-		<button type="button" class="button quiet" onclick={() => removing.showModal()}>{t('entry.delete')}</button>
+		<button type="button" class="button quiet danger" onclick={() => removing.showModal()}>{t('entry.delete')}</button>
 	</div>
 	<Summary short direction={entry.direction} treatment={entry.vat_treatment} summary={summary(entry.direction, entry.vat_treatment, entry.lines)} />
 	<dl>
@@ -93,7 +96,7 @@
 		<!-- The filters of the list come along in the form: an action has its own address. -->
 		<input type="hidden" name="id" value={entry.id} />
 		<input type="hidden" name="list" value={page.url.searchParams.toString()} />
-		<button class="button">{t('entry.deleteYes')}</button>
+		<button class="button quiet danger">{t('entry.deleteYes')}</button>
 		<!-- svelte-ignore a11y_autofocus -->
 		<button type="button" class="button quiet" autofocus onclick={() => removing.close()}>{t('entry.keep')}</button>
 	</form>
@@ -130,8 +133,19 @@
 		letter-spacing: -0.04em;
 	}
 
+	.status {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		--size: 18px;
+	}
+
+	.paid {
+		color: var(--text-muted);
+	}
+
 	.overdue {
-		color: var(--out-text);
+		color: var(--accent-text);
 		font-weight: 700;
 	}
 
